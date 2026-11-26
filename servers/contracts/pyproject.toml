@@ -1,7 +1,7 @@
 [project]
 name = "avalon-contracts"
 version = "0.1.0"
-description = "阿瓦隆共享数据模型：接口格式、规则数据格式、错误码、事件、工作表定义"
+description = "阿瓦隆共享数据模型：接口格式、规则数据格式、错误码和事件"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "pydantic>=2.7",

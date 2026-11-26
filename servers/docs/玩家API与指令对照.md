@@ -1,15 +1,15 @@
 # 玩家 API 与指令对照
 
-本表从源项目的玩家接口与机器人指令说明整理，适用于当前后端与 NoneBot 代码。共享 `OPERATIONS` 定义 46 个玩家/管理/机器人 HTTP 操作；机器人另有本地帮助与战报缓存指令。这里描述代码入口，不表示已完成真实 QQ 收发验收。
+本表从源项目的玩家接口与机器人指令说明整理，适用于当前后端与 NoneBot 代码。共享 `OPERATIONS` 定义 44 个玩家/管理/机器人 HTTP 操作；机器人另有本地帮助与战报缓存指令。这里描述代码入口，不表示已完成真实 QQ 收发验收。
 
-Vue 网站与旧项目的完整持久化数据已迁入；goqbot 程序由使用者按系统和 CPU 架构提供，程序及运行数据不提交 Git。
+Vue 网站与 NoneBot 已对接统一后端；新版数据库初始化只装入版本化规则种子，不转换旧玩家、账号和历史数据。goqbot 程序由使用者按系统和 CPU 架构提供，程序及运行数据不提交 Git。
 源项目的独立集成验收工具没有迁入，实际运行边界见 [架构与迁移范围](架构与迁移范围.md)。本文件只列玩家与机器人相关操作，网站账号、规则管理、统计及模拟接口以 API 当前 `/openapi.json` 为准。
 
 ## 调用约定
 
 - 下表玩家路径统一加 `/api/v1`。机器人使用 Bearer bot 令牌（`player` scope）和 `X-Player-Openid`；普通调用只能操作本人。
 - 超管指令先由 NoneBot `SUPERUSER` 校验，再经可信 bot 令牌传递 `X-Actor-Superuser: true`；sim 令牌不能代理玩家或伪造超管身份。
-- 写操作使用 `Idempotency-Key`：重复请求返回原结果，同一个编号更换参数返回 409。价格、伤害、奖励均由逻辑服务计算。
+- 写操作使用 `Idempotency-Key`：重复请求返回原结果，同一个编号更换参数返回 409。价格、伤害、奖励均由后端领域对象计算。
 - 返回统一 `ApiResponse`。请求模型禁止额外字段，响应类型见共享契约；道具编号/背包序号为 1 起，规则物品 ID 允许 0。
 - `rank` 支持 `day=YYYY-MM-DD`、`limit`（最多 100）；强化预览使用 `slot`。强化二次确认检查装备名称和等级；聊天消息重发不充当确认。
 
@@ -54,15 +54,13 @@ Vue 网站与旧项目的完整持久化数据已迁入；goqbot 程序由使用
 | `cancel` | `DELETE /market/{id}` | 下架挂单 | 已使用：下架 |
 | `dungeons` | `GET /dungeons` | 副本列表 | 已使用：副本（无参数） |
 | `dungeon_guide` | `GET /dungeons/{id}` | 副本图鉴 | 已使用：副本图鉴 |
-| `item` | `GET /items/{id}` | 物品图鉴 | 未直接使用：已实现，当前没有独立物品图鉴聊天指令；网站用 catalog/items |
+| `item` | `GET /items/{id}` | 物品图鉴 | 未直接使用：已实现，当前没有独立物品图鉴聊天指令；网站用 /api/v1/rules/catalog/items |
 | `set` | `GET /sets/{name}` | 套装图鉴 | 未直接使用：已实现，当前没有独立套装图鉴聊天指令 |
 | `recipes` | `GET /recipes` | 装备配方 | 已使用：合成（无参数） |
 | `prop_recipes` | `GET /props/recipes` | 道具配方 | 已使用：道具合成（无参数） |
 | `shop` | `GET /shop` | 商城商品和价格 | 已使用：商城 土罐／世界币（不带商品编号） |
 | `admin_users` | `GET /admin/players` | 超管用户列表（超管） | 已使用：用户列表 |
 | `admin_action` | `POST /admin/players/actions` | 超管操作（超管） | 已使用：给代币、给世界币、给体力、给经验、给保底、给爬塔、给物品、批量给物品、删除物品、删除装备、给道具、删除道具、生成兑换码、补签、必遇、节日福利、给周卡、给月卡、给年卡、定制宝石、删除定制宝石 |
-| `announcement` | `GET /bot/announcements/{version}/{group_id}` | 公告发送记录 | 兼容保留：自动公告插件已移除 |
-| `announcement_mark` | `POST /bot/announcements` | 记录公告发送 | 兼容保留：自动公告插件已移除 |
 
 六条“未直接使用”的 API 已有服务端实现，只是未由当前机器人指令直接调用。公告两个接口仅作兼容保留，当前 NoneBot 已移除自动公告插件，也没有对应聊天指令。
 
@@ -143,7 +141,7 @@ Vue 网站与旧项目的完整持久化数据已迁入；goqbot 程序由使用
 
 - [玩家路由与请求契约](../contracts/src/avalon_contracts/api/game.py)、[响应契约](../contracts/src/avalon_contracts/api/game_views.py)。
 - [主指令与别名](../../bot/nonebot/src/avalon_bot/commands.py)、[客户端及二次确认](../../bot/nonebot/src/avalon_bot/game_client.py)。
-- [游戏操作分发](../logic/src/avalon_logic/game/operations.py)、[机器人测试](../../bot/nonebot/tests/)。
+- [游戏操作分发](../src/avalon_server/application/game.py)。测试程序在本机临时目录维护，不提交 Git。
 
 NoneBot 健康接口为 `GET /health` 和 `GET /health/onebot`，无需聊天指令。后者在没有外部协议连接时返回 503。
 整套项目由根目录 `uv run main.py` 启动，按 Ctrl+C 停止；没有恢复旧项目的 `avalon-ctl` 启停与状态命令。

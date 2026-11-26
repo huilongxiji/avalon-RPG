@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-# 战斗内核用到的设定（默认值见 avalon_logic.rules.builtin）
+# 战斗内核用到的设定（默认值见 avalon_engine.game_defaults）
 BATTLE_SETTINGS: dict[str, str] = {
     "max_rounds": "回合上限",
     "draw_idle_rounds": "不限回合时，连续多少回合双方都没造成伤害算平局",

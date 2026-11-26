@@ -1,6 +1,6 @@
 """服务之间推送的事件。
 
-逻辑后端发出事件（SSE），API 后端订阅后通过 WebSocket 推给网站和模拟器。
+后端应用在事务提交后发布事件，通过 WebSocket 通知已鉴权的网站或模拟器。
 """
 
 from __future__ import annotations

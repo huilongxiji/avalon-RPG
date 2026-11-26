@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from avalon_contracts.api.game_results import DungeonRewardResult, WorldBossResult
+from avalon_contracts.rules.monster import DungeonDef
+from avalon_engine.battle import BattleResult
+from avalon_engine.ruleset import RuleSet
+
+
+@dataclass
+class DungeonRun:
+    ok: bool
+    error: str | None = None
+    dungeon: DungeonDef | None = None
+    stamina: int = 0
+    remaining: int = 0
+    cooldown_left: int = 0
+    pity: int = 0
+    threshold: int = 0
+    steps: list[dict[str, Any]] = field(default_factory=list)
+
+
+class DropIndex:
+    def __init__(self, rules: RuleSet) -> None:
+        drops: dict[str, int] = {}
+        for d in sorted(rules.dungeons.values(), key=lambda x: x.id):
+            ids = [e.monster_id for e in d.encounters] + ([d.hidden_id] if d.hidden_id else [])
+            for mid in ids:
+                m = rules.monsters.get(mid)
+                if m is None:
+                    continue
+                for reward in (*m.rewards, *m.prop_rewards):
+                    drops.setdefault(reward.name, d.id)
+        self.drop_dungeons = drops
+
+
+@dataclass(frozen=True)
+class DecomposeInfo:
+    kind: str
+    boss_name: str = ""
+    dungeon_id: int = 0
+    essence: str = ""
+    pity: int = 0
+
+
+@dataclass(frozen=True)
+class GuideMonster:
+    name: str
+    kind: str
+    level: int
+    weight: int
+    coins: int
+    exp: int
+    pool: tuple[tuple[str, float], ...]
+
+
+@dataclass(frozen=True)
+class DungeonGuide:
+    id: int
+    name: str
+    stamina: int
+    monsters: tuple[GuideMonster, ...]
+    festival: tuple[str, int] | None = None
+    pity: int = 0
+    threshold: int = 0
+
+
+@dataclass
+class TowerRun:
+    ok: bool
+    error: str | None = None
+    status: str = ""
+    used: int = 0
+    stamina: int = 0
+    paid: bool = False
+    outcome: str = ""
+    lost_at: DungeonDef | None = None
+    fights: list[dict[str, Any]] = field(default_factory=list)
+    grant: DungeonRewardResult | None = None
+    cooldown_left: int = 0
+
+
+@dataclass(frozen=True)
+class WorldBossRun:
+    ok: bool
+    error: str | None = None
+    damage: int = 0
+    record: WorldBossResult | None = None
+    battle: BattleResult | None = None
+    after_settle: bool = False
+    superuser: bool = False
+    cooldown_left: int = 0

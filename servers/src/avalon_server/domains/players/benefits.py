@@ -1,0 +1,379 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from avalon_server.domains.inventory.items import InventoryService
+    from avalon_server.domains.players.context import GameContext
+    from avalon_server.domains.players.service import PlayerService
+    from avalon_server.domains.players.state import PlayerState
+    from avalon_server.domains.players.tuning import TuningPolicy
+    from avalon_server.domains.rules.editing import RuleEditor
+    from avalon_server.infrastructure.ids import ItemIdAllocator
+    from avalon_server.infrastructure.unit_of_work import CoreUnitOfWork
+from dataclasses import replace
+
+from avalon_server.domains.common.transactions import Rollback
+from avalon_server.domains.players.models import CardBonus
+from avalon_server.domains.players.policies import (
+    CARD_LABEL,
+    FEATURE_LABEL,
+    _with_item,
+    _without_item,
+)
+from avalon_server.domains.players.repositories import BenefitsServiceRepository
+from avalon_server.infrastructure.models.game import SponsorGem
+
+
+class BenefitsService:
+    """结算赞助卡片权益、定制宝石和额外挑战次数。"""
+
+    def __init__(
+        self,
+        *,
+        bag: InventoryService,
+        context: GameContext,
+        item_ids: ItemIdAllocator,
+        players: PlayerService,
+        rule_editor: RuleEditor,
+        state: PlayerState,
+        tuning: TuningPolicy,
+        uow: CoreUnitOfWork,
+        repository: BenefitsServiceRepository,
+    ) -> None:
+        self.bag = bag
+        self.context = context
+        self.item_ids = item_ids
+        self.players = players
+        self.rule_editor = rule_editor
+        self.state = state
+        self.tuning = tuning
+        self.uow = uow
+        self.repository = repository
+
+    async def sponsor_gem(self, name: str) -> SponsorGem | None:
+        return await self.repository.sponsor_gem.get_or_none(name=name.strip())
+
+    def feature_descriptions(self, gem: SponsorGem) -> list[str]:
+        """装备卡片的功能说明来自实际宝石和当前规则，前端只负责排版。"""
+        lines = []
+        if gem.pity:
+            (normal, reduced) = (
+                self.tuning.value("pity_per_dungeon"),
+                self.tuning.value("pity_gem_per_dungeon"),
+            )
+            lines.append(f"保底值：每个副本编号所需保底值由 {normal} 降为 {reduced}")
+        if gem.stamina:
+            lines.append("体力：副本战斗胜利后随机获得0~2点体力")
+        if gem.boss:
+            lines.append(f"必遇：每 {self.tuning.value('boss_every')} 次战斗必定遇到 1 次 BOSS")
+        if gem.drop_pct or gem.hidden_pct:
+            lines.append(f"掉率：隐秘遭遇率+{gem.hidden_pct}%。特殊掉率+{gem.drop_pct}%。")
+        if gem.bless:
+            lines.append("祝福：战斗等级差-2，获得额外副本经验（按当前祝福公式计算）")
+        if gem.chain:
+            lines.append(
+                f"连战：副本挑战后 {self.tuning.value('chain_chance_pct')}% 概率连续战斗。"
+            )
+        if gem.explore:
+            chance = self.tuning.value("explore_chance_pct")
+            lines.append(
+                f"探寻：战斗胜利后，{chance}%获得{self.tuning.value('explore_exp_pct')}%额外经验，{chance}%获得{self.tuning.value('explore_coin_pct')}%额外代币，{chance}%获得1点体力，{chance}%获得1点保底值。"
+            )
+        if gem.coin_pct:
+            lines.append(f"金币：副本代币+{gem.coin_pct}%")
+        if gem.exp_pct:
+            lines.append(f"经验：副本经验+{gem.exp_pct}%")
+        return lines
+
+    async def equipped_gem(self, openid: str) -> SponsorGem | None:
+        """玩家身上穿着、归属本人的定制宝石；没有就是 None。"""
+        worn = await self.bag.get_equipped(openid, "gem")
+        if worn is None:
+            return None
+        gem = await self.sponsor_gem(worn[0])
+        return gem if gem is not None and gem.player_id == openid else None
+
+    async def year_card_active(self, openid: str) -> bool:
+        return any(
+            (kind == "year" for (kind, _) in await self.players.active_sponsor_cards(openid))
+        )
+
+    async def advance_sponsor_gem_boss(
+        self, name: str, every: int | None = None
+    ) -> tuple[bool, int]:
+        """必遇计数 +1；满 every 次时归零并返回 (True, 0)。"""
+        every = self.tuning.value("boss_every") if every is None else every
+        if not isinstance(every, int) or every <= 0:
+            return (False, 0)
+        async with self.uow.transaction():
+            gem = await self.sponsor_gem(name)
+            if gem is None or not gem.boss:
+                return (False, 0)
+            forced = gem.boss_fights + 1 >= every
+            gem.boss_fights = 0 if forced else gem.boss_fights + 1
+            await self.repository.save(gem, update_fields=["boss_fights"])
+            return (forced, gem.boss_fights)
+
+    async def note_main_fight(self, openid: str) -> tuple[str, int, int] | None:
+        """勾了必遇时每 8 次副本主战强制遇到一次 BOSS；触发时返回 (宝石名, 0, 周期)。"""
+        gem = await self.equipped_gem(openid)
+        if gem is None or not gem.boss:
+            return None
+        (forced, fights) = await self.advance_sponsor_gem_boss(
+            gem.name, self.tuning.value("boss_every")
+        )
+        return (gem.name, fights, self.tuning.value("boss_every")) if forced else None
+
+    async def boss_pity_progress(self, openid: str) -> tuple[int, int] | None:
+        gem = await self.equipped_gem(openid)
+        if gem is None or not gem.boss:
+            return None
+        return (gem.boss_fights, self.tuning.value("boss_every"))
+
+    async def on_fight_win(
+        self, openid: str, refund_stamina: bool
+    ) -> tuple[str, int | None, int | None] | None:
+        """勾了体力时，副本战斗胜利后随机得 0~2 点体力。"""
+        gem = await self.equipped_gem(openid)
+        if gem is None:
+            return None
+        stamina_add = None
+        if refund_stamina and gem.stamina:
+            stamina_add = self.context.random.randrange(3)
+            if stamina_add:
+                await self.players.add_stamina(openid, stamina_add)
+        return None if stamina_add is None else (gem.name, None, stamina_add)
+
+    async def register_sponsor_gem(
+        self,
+        openid: str,
+        name: str,
+        *,
+        pity: bool,
+        stamina: bool,
+        boss: bool,
+        hidden_pct: int = 0,
+        drop_pct: int = 0,
+        coin_pct: int = 0,
+        exp_pct: int = 0,
+        bless: bool = False,
+        chain: bool = False,
+        explore: bool = False,
+    ) -> tuple[bool, str | None]:
+        name = name.strip()
+        if not name or not (
+            pity
+            or stamina
+            or boss
+            or hidden_pct
+            or drop_pct
+            or coin_pct
+            or exp_pct
+            or bless
+            or chain
+            or explore
+        ):
+            return (False, "bad_name")
+        async with self.uow.transaction():
+            if not await self.repository.player.exists(openid=openid):
+                return (False, "no_user")
+            if await self.repository.sponsor_gem.exists(name=name):
+                return (False, "exists")
+            await self.repository.sponsor_gem.create(
+                name=name,
+                player_id=openid,
+                pity=pity,
+                stamina=stamina,
+                boss=boss,
+                boss_fights=0,
+                hidden_pct=hidden_pct,
+                drop_pct=drop_pct,
+                coin_pct=coin_pct,
+                exp_pct=exp_pct,
+                bless=bless,
+                chain=chain,
+                explore=explore,
+            )
+        return (True, None)
+
+    async def delete_sponsor_gem(self, name: str) -> None:
+        async with self.uow.transaction():
+            await self.repository.sponsor_gem.filter(name=name.strip()).delete()
+
+    async def remove_sponsor_gem(self, name: str) -> int:
+        """把这颗宝石从所有玩家的背包和宝石栏里拿走，连同宝石记录一起删掉。返回拿走了几处。"""
+        name = name.strip()
+        found = self.context.item_by_name(name)
+        async with self.uow.transaction():
+            removed = 0
+            if found is not None:
+                removed += await self.repository.inventory_item.filter(
+                    item_id=found.id, quantity__gt=0
+                ).count()
+                await self.repository.inventory_item.filter(item_id=found.id).delete()
+                removed += await self.repository.equipped.filter(
+                    slot="gem", item_id=found.id
+                ).update(item_id=None, enhance=0, temper=0)
+            await self.repository.sponsor_gem.filter(name=name).delete()
+        return removed
+
+    async def _grant_daily(
+        self, openid: str, stamina: int, pity: int, tower_free: int
+    ) -> CardBonus:
+        lines: list[str] = []
+        stamina_total: int | None = None
+        pity_total: int | None = None
+        if stamina:
+            player = await self.state.get_player(openid)
+            before = player.stamina if player else 0
+            (ok, _, stamina_total) = await self.players.add_stamina(openid, stamina)
+            added = stamina_total - before if ok else 0
+            if added < stamina:
+                lines.append(
+                    f"体力已达上限 {self.tuning.value('stamina_cap')}，卡片额外体力实际到账 **{max(0, added)}**"
+                )
+            stamina = max(0, added)
+            if not ok:
+                stamina_total = None
+        if pity:
+            (ok, _, stored) = await self.players.add_pity(openid, pity)
+            pity_total = stored if ok else None
+        if tower_free:
+            await self.add_tower_free(openid, tower_free)
+        return CardBonus(
+            stamina=stamina,
+            pity=pity,
+            tower_free=tower_free,
+            lines=tuple(lines),
+            stamina_total=stamina_total,
+            pity_total=pity_total,
+        )
+
+    async def checkin_bonus(self, openid: str) -> CardBonus:
+        async with self.uow.transaction():
+            "签到后发放卡片每日奖励。"
+            active = dict(await self.players.active_sponsor_cards(openid))
+            stamina = pity = tower_free = 0
+            lines: list[str] = []
+            for kind in ("week", "month", "year"):
+                if kind not in active:
+                    continue
+                (s, p, t) = self.tuning.value("card_daily")[kind]
+                stamina += s
+                pity += p
+                tower_free += t
+                if kind == "week":
+                    lines.append(f"周卡剩余 **{active[kind]}** 天，额外体力 **{s}**")
+                else:
+                    lines.append(
+                        f"{CARD_LABEL[kind]}剩余 **{active[kind]}** 天，额外体力 **{s}**、保底 **{p}**、免费爬塔 **{t}** 次"
+                    )
+            granted = await self._grant_daily(openid, stamina, pity, tower_free)
+            return replace(granted, lines=tuple(lines) + granted.lines)
+
+    async def grant_card_daily_bonus(self, openid: str, kind: str) -> CardBonus:
+        async with self.uow.transaction():
+            return await self._grant_daily(openid, *self.tuning.value("card_daily")[kind])
+
+    async def grant_card(self, openid: str, kind: str) -> tuple[bool, str | None, str]:
+        async with self.uow.transaction():
+            "发卡：顺延有效期，给特殊体力和保底；发卡前没有这张卡且今天已签到，补发当日签到奖励。"
+            (stamina, pity) = self.tuning.value("card_grant")[kind]
+            held_before = any(
+                (k == kind for (k, _) in await self.players.active_sponsor_cards(openid))
+            )
+            checked_today = await self.players.checked_in_today(openid)
+            (ok, error, _expires, left) = await self.players.grant_sponsor_card(
+                openid, kind, self.tuning.value("card_days")[kind]
+            )
+            if not ok:
+                return (False, error, "")
+            await self.players.add_special_stamina(openid, stamina)
+            await self.players.add_pity(openid, pity)
+            text = f"{CARD_LABEL[kind]}剩余 **{left}** 天，体力 **{stamina}**，保底 **{pity}**"
+            if not held_before and checked_today:
+                daily = await self.grant_card_daily_bonus(openid, kind)
+                parts = []
+                if daily.stamina:
+                    parts.append(f"体力 **{daily.stamina}**")
+                if daily.pity:
+                    parts.append(f"保底 **{daily.pity}**")
+                if daily.tower_free:
+                    parts.append(f"免费爬塔 **{daily.tower_free}** 次")
+                text += f"，补发当日签到奖励：{'、'.join(parts)}"
+            return (True, None, text)
+
+    async def add_tower_free(self, openid: str, amount: int = 1) -> bool:
+        """今天额外的免费爬塔次数。"""
+        if not isinstance(amount, int) or amount <= 0:
+            return False
+        async with self.uow.transaction():
+            if not await self.repository.player.exists(openid=openid):
+                return False
+            row = await self.repository.tower_daily.get_or_none(
+                player_id=openid, day=self.context.today()
+            )
+            if row is None:
+                await self.repository.tower_daily.create(
+                    player_id=openid, day=self.context.today(), used=0, paid=0, bonus_free=amount
+                )
+            else:
+                row.bonus_free += amount
+                await self.repository.save(row, update_fields=["bonus_free"])
+        return True
+
+    async def grant_named_gem(
+        self, openid: str, name: str, flags: dict[str, bool]
+    ) -> tuple[bool, str | None, str]:
+        try:
+            async with self.uow.rules_transaction():
+                if self.context.item_by_name(name) is not None:
+                    return (False, "dup_item", "")
+                if await self.sponsor_gem(name) is not None:
+                    return (False, "exists", "")
+                await self.rule_editor.apply_to_live(
+                    _with_item(name, await self.item_ids.next_item_id()),
+                    actor="定制宝石",
+                    note=f"定制宝石 {name}",
+                )
+                (ok, error) = await self.register_sponsor_gem(
+                    openid,
+                    name,
+                    pity=flags["pity"],
+                    stamina=flags["stamina"],
+                    boss=flags["boss"],
+                    hidden_pct=self.tuning.value("gem_bonus")["drop_pct"]
+                    if flags["drop_pct"]
+                    else 0,
+                    drop_pct=self.tuning.value("gem_bonus")["drop_pct"] if flags["drop_pct"] else 0,
+                    coin_pct=self.tuning.value("gem_bonus")["coin_pct"] if flags["coin_pct"] else 0,
+                    exp_pct=self.tuning.value("gem_bonus")["exp_pct"] if flags["exp_pct"] else 0,
+                    bless=flags["bless"],
+                    chain=flags["chain"],
+                    explore=flags["explore"],
+                )
+                if not ok:
+                    raise Rollback((False, error, ""))
+                result = await self.bag.add_item(openid, name, 1)
+                if not result.ok:
+                    raise Rollback((False, result.error or "write", ""))
+                labels = [label for (key, label) in FEATURE_LABEL.items() if flags[key]]
+                return (
+                    True,
+                    None,
+                    f"**{name}** 已放入背包，功能 {'、'.join(labels)}。穿上后生效，不能上架",
+                )
+        except Rollback as rollback:
+            return rollback.result
+
+    async def remove_named_gem(self, name: str) -> tuple[bool, str | None, str]:
+        async with self.uow.rules_transaction():
+            if await self.sponsor_gem(name) is None:
+                return (False, "no_gem", "")
+            taken = await self.remove_sponsor_gem(name)
+            if self.context.item_by_name(name) is not None:
+                await self.rule_editor.apply_to_live(
+                    _without_item(name), actor="定制宝石", note=f"删除定制宝石 {name}"
+                )
+            return (True, None, f"**{name}** 已删除，从 **{taken}** 处背包/宝石栏拿走")

@@ -1,0 +1,27 @@
+from __future__ import annotations
+
+from avalon_server.domains.repository import ModelRepository, RecordWriter
+from avalon_server.infrastructure.models.game import (
+    Player,
+    TowerDaily,
+    WorldBossDaily,
+    WorldBossDamage,
+    WorldBossSettle,
+)
+
+
+class TowerServiceRepository(RecordWriter):
+    """Persistence access required by TowerService."""
+
+    def __init__(self) -> None:
+        self.tower_daily: ModelRepository[TowerDaily] = ModelRepository(TowerDaily)
+
+
+class WorldBossServiceRepository(RecordWriter):
+    """Persistence access required by WorldBossService."""
+
+    def __init__(self) -> None:
+        self.player: ModelRepository[Player] = ModelRepository(Player)
+        self.world_boss_daily: ModelRepository[WorldBossDaily] = ModelRepository(WorldBossDaily)
+        self.world_boss_damage: ModelRepository[WorldBossDamage] = ModelRepository(WorldBossDamage)
+        self.world_boss_settle: ModelRepository[WorldBossSettle] = ModelRepository(WorldBossSettle)

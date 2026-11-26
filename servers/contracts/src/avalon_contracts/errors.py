@@ -16,7 +16,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "unauthorized": "未登录或令牌无效",
     "forbidden": "没有权限",
     "internal": "服务器内部错误，请稍后再试",
-    "logic_unavailable": "逻辑后端暂时无法访问，请稍后再试",
+    "unavailable": "后端暂时无法访问，请稍后再试",
     "rate_limited": "操作太频繁，请稍后再试",
     "conflict": "数据已变化，请重新确认",
     "confirm": "请再次发送相同指令确认",

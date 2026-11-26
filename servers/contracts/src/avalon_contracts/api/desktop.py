@@ -14,8 +14,8 @@ Cell = str | int | float | bool | None
 class DesktopCatalog(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal[1] = 1
-    source_name: Literal["rules.db"] = "rules.db"
+    schema_version: Literal[2] = 2
+    source_name: Literal["avalon-rules"] = "avalon-rules"
     rules_version: int
     revision: str
     items_rows: list[list[Cell]]

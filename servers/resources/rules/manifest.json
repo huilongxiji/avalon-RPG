@@ -1,0 +1,20 @@
+{
+  "seed_version": 1,
+  "source_rule_version": 14,
+  "sha256": "6edfb5a58b456c4114e2097fbd1b59d06bf0663acfa9373a244bdcd69ec471a3",
+  "counts": {
+    "stats": 34,
+    "stacks": 13,
+    "formulas": 26,
+    "effects": 87,
+    "sets": 67,
+    "items": 272,
+    "monsters": 117,
+    "dungeons": 10,
+    "props": 93,
+    "recipes": 47,
+    "prop_recipes": 23,
+    "settings": 73
+  },
+  "item_id_high_water": 285
+}

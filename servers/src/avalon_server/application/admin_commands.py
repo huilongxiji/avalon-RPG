@@ -1,0 +1,207 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from avalon_server.domains.adventure.overrides import RuntimeOverrides
+    from avalon_server.domains.adventure.tower import TowerService
+    from avalon_server.domains.economy.wallet import WalletService
+    from avalon_server.domains.inventory.items import InventoryService
+    from avalon_server.domains.inventory.props import PropService
+    from avalon_server.domains.players.benefits import BenefitsService
+    from avalon_server.domains.players.checkin import CheckinService
+    from avalon_server.domains.players.context import GameContext
+    from avalon_server.domains.players.service import PlayerService
+    from avalon_server.infrastructure.unit_of_work import CoreUnitOfWork
+from dataclasses import asdict
+from typing import Any
+
+from avalon_contracts.api.game import AdminAction, RequestBody
+from avalon_contracts.errors import GameError
+
+from avalon_server.application.validation import checked, positive, slot_of
+from avalon_server.domains.inventory.policies import FRAGMENT_NAME
+from avalon_server.domains.players.policies import FEATURE_LABEL
+
+
+class AdminCommands:
+    def __init__(
+        self,
+        *,
+        bag: InventoryService,
+        checkin: CheckinService,
+        context: GameContext,
+        overrides: RuntimeOverrides,
+        players: PlayerService,
+        props: PropService,
+        sponsor: BenefitsService,
+        tower: TowerService,
+        uow: CoreUnitOfWork,
+        wallet: WalletService,
+    ) -> None:
+        self.bag = bag
+        self.checkin = checkin
+        self.context = context
+        self.overrides = overrides
+        self.players = players
+        self.props = props
+        self.sponsor = sponsor
+        self.tower = tower
+        self.uow = uow
+        self.wallet = wallet
+
+    async def _admin_one(self, openid: str, body: AdminAction) -> Any:
+        (action, amount) = (body.action, body.quantity)
+        resources = {
+            "coins": (self.wallet.add_coins, self.wallet.remove_coins),
+            "world_coins": (self.wallet.add_world_coins, self.wallet.remove_world_coins),
+            "stamina": (self.players.add_stamina, self.players.remove_stamina),
+            "exp": (self.players.add_exp, self.players.remove_exp),
+            "pity": (self.players.add_pity, self.players.remove_pity),
+        }
+        if action in resources:
+            (add, remove) = resources[action]
+            if body.remove_all:
+                return checked(await remove(openid, None))
+            if amount is None or amount == 0:
+                raise GameError("bad_qty")
+            result = await (add(openid, amount) if amount > 0 else remove(openid, -amount))
+            if isinstance(result, tuple):
+                if not result[0]:
+                    raise GameError(result[1] or "invalid")
+                return {"current": result[2]}
+            return checked(result)
+        if action == "tower":
+            if not await self.sponsor.add_tower_free(openid, positive(amount)):
+                raise GameError("no_user")
+            return {"bonus": await self.tower.tower_free_bonus(openid)}
+        if action in ("item", "items"):
+            name = self.context.item_name(int(body.name)) if body.name.isdigit() else body.name
+            names = (
+                [name] if action == "item" else [self.context.item_name(i) for i in body.item_ids]
+            )
+            if not names or not all(names):
+                raise GameError("no_item")
+            return [
+                checked(await self.bag.add_item(openid, name, positive(amount, 1)))
+                for name in names
+            ]
+        if action == "remove_item":
+            return checked(
+                await self.bag.remove_item(
+                    openid,
+                    body.name,
+                    None if body.remove_all else positive(amount),
+                    body.enhance_level,
+                )
+            )
+        if action == "destroy_equipped":
+            return checked(await self.bag.destroy_equipped(openid, slot_of(body.slot or "")))
+        if action == "prop":
+            return checked(await self.props.grant_prop(openid, body.name, positive(amount, 1)))
+        if action == "remove_prop":
+            return checked(
+                await self.props.remove_prop(
+                    openid, body.name, None if body.remove_all else positive(amount)
+                )
+            )
+        if action == "makeup":
+            return checked(await self.checkin.makeup_checkin(openid, amount))
+        if action == "force":
+            if not await self.players.user_exists(openid):
+                raise GameError("no_user")
+            (
+                self.overrides.force_boss_hidden
+                if body.enabled
+                else self.overrides.clear_boss_hidden
+            )(openid)
+            return {"enabled": body.enabled}
+        if action == "card":
+            if body.kind is None:
+                raise GameError("invalid")
+            (ok, error, text) = await self.sponsor.grant_card(openid, body.kind)
+            if not ok:
+                raise GameError(error or "invalid")
+            return {"text": text}
+        if action == "gem":
+            if not body.name or not body.features:
+                raise GameError("invalid")
+            flags = {key: key in body.features for key in FEATURE_LABEL}
+            (ok, error, text) = await self.sponsor.grant_named_gem(openid, body.name, flags)
+            if not ok:
+                raise GameError(error or "invalid")
+            return {"text": text}
+        raise GameError("invalid")
+
+    async def admin_action(self, body: AdminAction) -> dict:
+        if body.action == "festival":
+            if body.enabled:
+                if body.name != FRAGMENT_NAME and self.context.item_by_name(body.name) is None:
+                    raise GameError("no_item")
+                self.overrides.set_festival(body.name, positive(body.quantity))
+            else:
+                self.overrides.clear_festival()
+            return {"enabled": body.enabled, "name": body.name, "quantity": body.quantity}
+        if body.action == "redeem_code":
+            return asdict(
+                checked(
+                    await self.props.create_redeem_code(
+                        body.name, positive(body.quantity, 1), self.props.easter_codes()
+                    )
+                )
+            )
+        if body.action == "remove_gem":
+            (ok, error, text) = await self.sponsor.remove_named_gem(body.name)
+            if not ok:
+                raise GameError(error or "invalid")
+            return {"text": text}
+        if body.all_players and body.action in ("force", "gem"):
+            raise GameError("invalid", "请指定玩家，不支持全服")
+        targets = await self.players.list_user_qqs() if body.all_players else body.targets
+        if not targets or (body.action == "gem" and len(targets) != 1):
+            raise GameError("invalid", "请指定目标玩家")
+        results = []
+        for target in dict.fromkeys(targets):
+            openid = (
+                target
+                if await self.players.user_exists(target)
+                else await self.players.openid_by_user_id(target) or target
+            )
+            try:
+                async with self.uow.transaction():
+                    result = await self._admin_one(openid, body)
+                results.append({"openid": openid, "ok": True, "data": result})
+            except GameError as exc:
+                results.append(
+                    {
+                        "openid": openid,
+                        "ok": False,
+                        "error": {"code": exc.code, "message": exc.message},
+                    }
+                )
+        return {"results": results}
+
+    async def _handle_admin_users(
+        self,
+        key: str,
+        openid: str,
+        path: dict,
+        query: dict,
+        body: RequestBody | None,
+        superuser: bool,
+    ) -> Any:
+        return await self.players.list_users()
+
+    async def _handle_admin_action(
+        self,
+        key: str,
+        openid: str,
+        path: dict,
+        query: dict,
+        body: RequestBody | None,
+        superuser: bool,
+    ) -> Any:
+        return await self.admin_action(body)
+
+    def handlers(self):
+        return {"admin_users": self._handle_admin_users, "admin_action": self._handle_admin_action}

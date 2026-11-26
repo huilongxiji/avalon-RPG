@@ -277,10 +277,6 @@ class BossStatus(BaseModel):
     cooldown_left: int
 
 
-class Sent(BaseModel):
-    sent: bool
-
-
 class AdminResult(View):
     results: list[dict[str, Any]] | None = None
 
@@ -308,5 +304,5 @@ RESPONSES = {
     'listing': result.MarketOpResult, 'buy': result.MarketOpResult, 'cancel': result.MarketOpResult,
     'dungeons': list[DungeonGuide], 'dungeon_guide': DungeonGuide, 'item': ItemDetail,
     'set': dict[str, Any], 'recipes': list[RecipeDef], 'prop_recipes': list[PropRecipe], 'shop': Shop,
-    'admin_users': list[result.UserRow], 'admin_action': AdminResult, 'announcement': Sent, 'announcement_mark': Sent,
+    'admin_users': list[result.UserRow], 'admin_action': AdminResult,
 }

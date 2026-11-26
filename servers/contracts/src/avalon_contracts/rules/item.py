@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 Slot = Literal["weapon", "armor", "bracelet", "necklace", "gem", "material"]
 SLOT_LABELS = {
@@ -20,6 +20,8 @@ DAMAGE_LABELS = {"physical": "物理", "magic": "法术", "precision": "精准"}
 
 
 class ItemDef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     id: int = Field(ge=0)                    # 编号跨版本不变，玩家存档只记编号
     name: str
     slot: Slot
@@ -30,7 +32,6 @@ class ItemDef(BaseModel):
     sets: list[str] = Field(default_factory=list, max_length=2)
     effects: list[str] = Field(default_factory=list)   # 单件被动的效果代号
     sponsor: bool = False                    # 赞助宝石（绑定赞助者，不掉落、不能交易）
-    retired: bool = False                    # 已下架：玩家已有的照常使用，但不再掉落、不再出售
 
 
 class SetTier(BaseModel):

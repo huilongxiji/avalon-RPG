@@ -1,6 +1,6 @@
-"""M5 玩家接口契约。API 网关、逻辑服务共用路由和请求模型，bot 只依赖本包。
+"""玩家接口契约。统一后端与 bot 共用资源路由和请求模型。
 
-价格、伤害、奖励、超管身份不接受请求体声明，均在服务端计算或从可信身份头取得。
+价格、伤害、奖励、超管身份不接受请求体声明，均在服务端计算或从经过鉴权的请求上下文取得。
 """
 
 from __future__ import annotations
@@ -111,11 +111,6 @@ class AdminAction(RequestBody):
     features: list[Literal["pity", "stamina", "boss", "drop_pct", "coin_pct", "exp_pct", "bless", "chain", "explore"]] = Field(default_factory=list)
 
 
-class Announcement(RequestBody):
-    version: str = Field(min_length=1, max_length=32)
-    group_id: Annotated[int, Field(strict=True, gt=0)]
-
-
 @dataclass(frozen=True)
 class Operation:
     key: str
@@ -171,8 +166,6 @@ OPERATIONS = (
     Operation("shop", "GET", "/shop", "商城商品和价格"),
     Operation("admin_users", "GET", "/admin/players", "超管用户列表", admin=True),
     Operation("admin_action", "POST", "/admin/players/actions", "超管操作", AdminAction, admin=True),
-    Operation("announcement", "GET", "/bot/announcements/{version}/{group_id}", "公告发送记录"),
-    Operation("announcement_mark", "POST", "/bot/announcements", "记录公告发送", Announcement),
 )
 
 BY_KEY = {operation.key: operation for operation in OPERATIONS}

@@ -58,7 +58,6 @@ class ItemCard(BaseModel):
     effect_brief: str = ""                 # 套装/自带效果的一句话摘要
     changed: bool = False                  # 这个草稿里改过（与上一个版本相比）
     added: bool = False                    # 这个草稿里新建的
-    retired: bool = False                  # 已下架
     problems: int = 0                      # 校验发现的问题数
 
 
