@@ -1,4 +1,4 @@
-"""系统状态（仅管理员）：检查 QQ → bot 前端 → API 后端 → 逻辑后端 这条链路是否通。"""
+"""系统状态（仅管理员）：检查 QQ → NoneBot → 后端 API 这条链路是否通。"""
 
 from __future__ import annotations
 
@@ -37,14 +37,11 @@ async def handle_status(matcher: Matcher, event: MessageEvent) -> None:
         lines.append(f"- API 后端：无法访问（{exc.message}）")
         await matcher.finish("\n".join(lines))
         return
-    lines.append("- API 后端：正常")
-    logic = (data or {}).get("logic")
-    if not logic:
-        lines.append("- 逻辑后端：无法访问")
-    else:
-        dbs = (logic.get("extra") or {}).get("databases", {})
-        db_text = "、".join(f"{k}{'正常' if v else '异常'}" for k, v in dbs.items()) or "未知"
-        rules = logic.get("rules_version")
-        lines.append(f"- 逻辑后端：{'正常' if logic.get('ok') else '异常'}（数据库：{db_text}）")
-        lines.append(f"- 当前规则版本：{rules if rules is not None else '尚未导入规则'}")
+    health = data or {}
+    dbs = health.get("databases", {})
+    names = {"core": "核心库", "stats": "统计库", "sim": "模拟任务库"}
+    db_text = "、".join(f"{names.get(k, k)}{'正常' if v else '异常'}" for k, v in dbs.items()) or "未知"
+    rules = health.get("rules_version")
+    lines.append(f"- 后端 API：{'正常' if health.get('ok') else '异常'}（数据库：{db_text}）")
+    lines.append(f"- 当前规则版本：{rules if rules is not None else '尚未导入规则'}")
     await matcher.finish("\n".join(lines))

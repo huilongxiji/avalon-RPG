@@ -43,13 +43,13 @@ async def call(method: str, path: str, *, openid: str | None = None, superuser: 
     try:
         resp = await _client().request(method, path, headers=headers, **kwargs)
     except httpx.HTTPError as exc:
-        raise GameError("logic_unavailable", "游戏服务暂时无法访问，请稍后再试") from exc
+        raise GameError("unavailable", "游戏服务暂时无法访问，请稍后再试") from exc
     try:
         body = resp.json()
     except ValueError as exc:
         raise GameError("internal") from exc
     if resp.is_error and not (isinstance(body, dict) and body.get("ok") is False):
-        raise GameError("invalid" if resp.status_code == 422 else "logic_unavailable")
+        raise GameError("invalid" if resp.status_code == 422 else "unavailable")
     if isinstance(body, dict) and body.get("ok") is False:
         err = body.get("error") or {}
         raise GameError(err.get("code", "internal"), err.get("message"), **(err.get("detail") or {}))
