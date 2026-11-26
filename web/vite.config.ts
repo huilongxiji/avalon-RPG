@@ -25,6 +25,9 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       proxy: {
         '/api': { target: api, xfwd: true }, // 保留 Host，供登录请求来源校验
+        '/docs': { target: api },
+        '/redoc': { target: api },
+        '/openapi.json': { target: api },
         '/ws': { target: api.replace(/^http:/, 'ws:'), ws: true },
       },
     },

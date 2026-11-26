@@ -29,17 +29,12 @@ export interface ServiceState {
   message: string
 }
 
-export interface LogicHealth {
+export interface SystemHealth {
   service: string
   ok: boolean
   version: string
   rules_version: number | null
-  extra: { databases?: Record<string, boolean> }
-}
-
-export interface SystemHealth {
-  api: boolean
-  logic: LogicHealth | null
+  databases: Record<string, boolean>
 }
 
 export const fetchServices = () => request<ServiceState[]>('/api/v1/system/services')

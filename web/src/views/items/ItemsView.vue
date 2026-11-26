@@ -82,7 +82,7 @@ const visibleGroups = computed(() => {
       if (filters.slots.length && !filters.slots.includes(i.slot)) return false
       if (filters.damage.length && !(i.damage_type && filters.damage.includes(i.damage_type))) return false
       if (filters.marks.length) {
-        const marks = [i.changed && 'changed', i.added && 'added', i.retired && 'retired']
+        const marks = [i.changed && 'changed', i.added && 'added']
         if (!filters.marks.some((m) => marks.includes(m))) return false
       }
       if (!text) return true
@@ -175,7 +175,6 @@ function resetFilters() {
         <el-checkbox-group v-model="filters.marks">
           <el-checkbox value="changed">草稿里改过</el-checkbox>
           <el-checkbox value="added">草稿里新建</el-checkbox>
-          <el-checkbox value="retired">已下架</el-checkbox>
         </el-checkbox-group>
       </div>
       <el-button class="full" @click="resetFilters">清除筛选</el-button>

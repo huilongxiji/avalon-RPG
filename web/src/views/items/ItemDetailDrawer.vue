@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 装备详情（右侧抽屉，占屏幕 60%）：基本信息 / 属性 / 套装与效果 / 伤害计算（Mermaid 流程图 + 公式）
-// 有草稿、在本机打开时可以修改、删除（只改草稿）
-import { computed, ref, watch } from 'vue'
+// 有草稿且具备编辑权限时可以修改、删除；发布后才影响玩家。
+import { computed, h, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import DamageFlowPanel from './DamageFlowPanel.vue'
 import ItemEditDialog from './ItemEditDialog.vue'
@@ -48,16 +48,19 @@ async function onDelete() {
   if (!d) return
   try {
     await ElMessageBox.confirm(
-      `删除「${d.item.name}」？只有这个草稿里新建的装备能删除；已经上线的装备请用「修改」里的「下架」。`,
+      h('div', [
+        h('p', `从草稿删除「${d.item.name}」，同时清理它的掉落和涉及它的整条装备配方。`),
+        h('p', '激活后，会删除玩家背包中的这件装备及相关市场挂单，并清空对应穿戴和强化、淬炼；不会自动补偿。回滚规则也不会恢复这些装备实例。'),
+      ]),
       '删除装备',
-      { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' },
+      { confirmButtonText: '从草稿删除', cancelButtonText: '取消', type: 'warning' },
     )
   } catch {
     return
   }
   try {
     await deleteItem(d.item.id)
-    ElMessage.success('已从草稿里删除')
+    ElMessage.success('已从草稿删除，激活后生效')
     emit('changed')
     emit('close')
   } catch (e) {
@@ -99,7 +102,6 @@ const allEffects = computed<{ where: string; effect: EffectDetail }[]>(() => {
         <el-tag v-if="detail.item.slot === 'weapon'" size="small">
           {{ DAMAGE_LABELS[detail.item.damage_type ?? 'physical'] }}
         </el-tag>
-        <el-tag v-if="detail.item.retired" size="small" type="danger">已下架</el-tag>
         <el-tag v-if="rules.useDraft" size="small" type="warning" effect="plain">草稿</el-tag>
         <span class="spacer" />
         <el-tooltip :disabled="rules.canEdit" :content="rules.whyNot" placement="bottom">
@@ -128,7 +130,6 @@ const allEffects = computed<{ where: string; effect: EffectDetail }[]>(() => {
           <el-descriptions-item label="主套装">{{ detail.item.sets[0] ?? '无' }}</el-descriptions-item>
           <el-descriptions-item label="副套装">{{ detail.item.sets[1] ?? '无' }}</el-descriptions-item>
           <el-descriptions-item label="赞助宝石">{{ detail.item.sponsor ? '是' : '否' }}</el-descriptions-item>
-          <el-descriptions-item label="已下架">{{ detail.item.retired ? '是' : '否' }}</el-descriptions-item>
         </el-descriptions>
         <el-alert
           v-for="n in detail.notes"

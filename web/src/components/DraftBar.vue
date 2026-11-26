@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // 草稿条（装备页、公式页顶部）：生效版本、草稿、看哪一个；新建草稿 / 对比差异 / 校验 / 激活 / 放弃 / 历史版本
-import { computed, onMounted, ref } from 'vue'
+import { computed, h, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRulesStore } from '@/stores/rules'
+import { fetchItems } from '@/api/catalog'
 import {
   activateDraft,
   createDraft,
@@ -70,16 +71,27 @@ const onValidate = () =>
   })
 
 async function onActivate() {
-  try {
-    await ElMessageBox.confirm(
-      '激活后马上生效：之后的战斗、掉落都按草稿里的规则计算。以前的版本会保留，可以随时回滚。先会自动校验一遍。',
-      '激活草稿',
-      { confirmButtonText: '校验并激活', cancelButtonText: '取消', type: 'warning' },
-    )
-  } catch {
-    return
-  }
   await run('激活', async () => {
+    // 草稿的父版本可能因历史回滚而不同于当前生效版本，按实际装备集合比较。
+    const [active, draft] = await Promise.all([fetchItems(), fetchItems(true)])
+    const kept = new Set(draft.groups.flatMap((group) => group.items.map((item) => item.id)))
+    const removed = active.groups.flatMap((group) => group.items).filter((item) => !kept.has(item.id))
+    const message = [h('p', '激活前会自动校验；激活后，战斗和掉落立即使用草稿规则。历史规则版本仍可回滚。')]
+    if (removed.length) {
+      message.push(
+        h('p', `将移除 ${removed.length} 件装备：${removed.slice(0, 5).map((item) => item.name).join('、')}${removed.length > 5 ? '等' : ''}。`),
+        h('p', '玩家背包中的这些装备及相关市场挂单将被删除，对应穿戴和强化、淬炼将清空；不会自动补偿。回滚规则不会恢复这些装备实例。'),
+      )
+    }
+    try {
+      await ElMessageBox.confirm(h('div', message), '激活草稿', {
+        confirmButtonText: removed.length ? '确认清理并激活' : '校验并激活',
+        cancelButtonText: '取消',
+        type: 'warning',
+      })
+    } catch {
+      return
+    }
     const v = await activateDraft()
     await rules.changed()
     ElMessage.success(`已激活，现在生效的是版本 ${v.id}`)
@@ -111,8 +123,12 @@ const onVersions = () =>
 
 async function onRollback(v: VersionInfo) {
   try {
-    await ElMessageBox.confirm(`回滚后马上生效：规则回到版本 ${v.id} 的样子。`, '回滚', {
-      confirmButtonText: '回滚',
+    await ElMessageBox.confirm(h('div', [
+      h('p', `立即恢复版本 ${v.id} 的规则。`),
+      h('p', '目标版本中没有的装备，会从玩家背包和市场挂单中删除，并清空对应穿戴和强化、淬炼，不会自动补偿。'),
+      h('p', '回滚仅恢复规则，之前删除的装备实例不会恢复。'),
+    ]), '回滚规则', {
+      confirmButtonText: '确认并回滚',
       cancelButtonText: '取消',
       type: 'warning',
     })

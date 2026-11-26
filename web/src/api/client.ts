@@ -43,7 +43,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   try {
     resp = await fetch(path, { ...init, headers, credentials: 'same-origin', cache: 'no-store' })
   } catch {
-    throw new RequestError('logic_unavailable', '连不上后端，请检查 API 后端是否已启动')
+    throw new RequestError('unavailable', '连不上后端，请检查 API 后端是否已启动')
   }
   let body: ApiResponse<T>
   try {

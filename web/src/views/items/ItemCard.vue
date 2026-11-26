@@ -18,7 +18,7 @@ const DAMAGE_TAG: Record<string, 'danger' | 'primary' | 'warning'> = {
 </script>
 
 <template>
-  <el-card class="card" :class="{ retired: item.retired }" shadow="hover" :body-style="{ padding: '12px' }" @click="emit('open', item.id)">
+  <el-card class="card" shadow="hover" :body-style="{ padding: '12px' }" @click="emit('open', item.id)">
     <div class="head">
       <span class="name" :title="item.name">{{ item.name }}</span>
       <span class="id">#{{ item.id }}</span>
@@ -31,7 +31,6 @@ const DAMAGE_TAG: Record<string, 'danger' | 'primary' | 'warning'> = {
       <el-tag v-if="item.price" size="small" type="info" effect="plain">价格 {{ item.price }}</el-tag>
       <el-tag v-if="item.added" size="small" type="success" effect="dark">新建</el-tag>
       <el-tag v-else-if="item.changed" size="small" type="warning" effect="dark">已修改</el-tag>
-      <el-tag v-if="item.retired" size="small" type="danger" effect="plain">已下架</el-tag>
     </div>
 
     <div v-if="item.main_stats.length" class="main-stats">
@@ -80,9 +79,6 @@ const DAMAGE_TAG: Record<string, 'danger' | 'primary' | 'warning'> = {
 .card {
   cursor: pointer;
   height: 100%;
-}
-.card.retired {
-  opacity: 0.6;
 }
 .head {
   display: flex;

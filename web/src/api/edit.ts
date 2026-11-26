@@ -51,7 +51,7 @@ export const STATUS_LABELS: Record<VersionInfo['status'], string> = {
   discarded: '已放弃',
 }
 
-const E = '/api/v1/edit'
+const E = '/api/v1/rules'
 const json = (body: unknown) => ({ body: JSON.stringify(body) })
 
 export const fetchDraftState = () => request<DraftState>(`${E}/draft`)
@@ -77,7 +77,7 @@ export const deleteFormula = (name: string) =>
   request<null>(`${E}/draft/formulas/${encodeURIComponent(name)}`, { method: 'DELETE' })
 
 export const checkExpr = (body: { expr: string; names?: string[]; labels?: Record<string, string>; formulas?: boolean }) =>
-  request<ExprCheckResult>(`${E}/expr/check`, { method: 'POST', ...json(body) })
+  request<ExprCheckResult>(`${E}/expressions/check`, { method: 'POST', ...json(body) })
 
 /** 弹窗显示错误；规则校验没通过时把全部问题逐条列出来 */
 export function showProblems(title: string, message: string, problems: string[] = []) {

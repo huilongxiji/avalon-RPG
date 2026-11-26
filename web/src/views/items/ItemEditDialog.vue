@@ -21,7 +21,6 @@ const form = reactive({
   main: '',
   sub: '',
   sponsor: false,
-  retired: false,
   stats: {} as Record<string, number>,
   effects: [] as string[],
 })
@@ -54,7 +53,6 @@ watch(
     form.main = i?.sets[0] ?? ''
     form.sub = i?.sets[1] ?? ''
     form.sponsor = i?.sponsor ?? false
-    form.retired = i?.retired ?? false
     form.effects = [...(i?.effects ?? [])]
     form.stats = Object.fromEntries((meta.value?.stats ?? []).map((s) => [s.key, i?.stats[s.key] ?? 0]))
   },
@@ -74,7 +72,7 @@ async function save() {
     sets: [form.main, form.sub].filter((s) => s),
     effects: form.effects,
     sponsor: form.sponsor,
-    retired: form.retired,
+    // 兼容旧规则的只读状态，新装备不再提供下架操作。
     stats: Object.fromEntries(Object.entries(form.stats).filter(([, v]) => v)),
   }
   saving.value = true
@@ -123,10 +121,6 @@ async function save() {
         </el-form-item>
         <el-form-item label="赞助宝石">
           <el-switch v-model="form.sponsor" />
-        </el-form-item>
-        <el-form-item v-if="!creating" label="下架">
-          <el-switch v-model="form.retired" />
-          <span class="tip">下架后不再掉落、不再出售，玩家已有的照常使用</span>
         </el-form-item>
       </div>
       <div class="section">属性（填 0 表示没有）</div>
@@ -183,10 +177,5 @@ async function save() {
 .unit {
   width: 12px;
   font-size: 12px;
-}
-.tip {
-  margin-left: 8px;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
 }
 </style>

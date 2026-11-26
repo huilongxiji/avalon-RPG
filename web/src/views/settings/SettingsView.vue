@@ -32,7 +32,7 @@ const groups = ['有效期与发卡奖励', '每日签到奖励', '有效期内�
 async function load() {
   loading.value = true
   try {
-    settings.value = await request<Setting[]>(`/api/v1/catalog/settings?draft=${rules.useDraft}`)
+    settings.value = await request<Setting[]>(`/api/v1/rules/catalog/settings?draft=${rules.useDraft}`)
     for (const field of fields) {
       const value = settings.value.find(s => s.key === field.setting)!.value
       if (field.index === -2) form[field.key] = value as number
@@ -59,7 +59,7 @@ async function save() {
         else (values.year as number[])[field.index] = form[field.key]!
       }
     }
-    await request('/api/v1/edit/draft/settings', { method: 'PUT', body: JSON.stringify(changed) })
+    await request('/api/v1/rules/draft/settings', { method: 'PUT', body: JSON.stringify(changed) })
     ElMessage.success('年卡设定已保存到草稿，激活后生效')
     await rules.changed()
   } catch (e) { await showError(e, '没有保存') }

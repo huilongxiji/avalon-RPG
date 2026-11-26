@@ -30,7 +30,7 @@ function closeDesktopDrawer() {
 const title = computed(() => (route.meta.title as string) ?? '')
 // 装备详情（/items/编号）也高亮“装备与套装”。
 const activeMenu = computed(() => (route.path.startsWith('/items') ? '/items' : route.path))
-const rulesVersion = computed(() => system.health?.logic?.rules_version)
+const rulesVersion = computed(() => system.health?.rules_version)
 
 watch(() => route.fullPath, () => { mobileMenuOpen.value = false })
 onMounted(() => {
@@ -56,7 +56,7 @@ onBeforeUnmount(() => mobileQuery?.removeEventListener('change', closeDesktopDra
         <div class="meta">
           <el-tag v-if="system.error" class="rule-tag" type="danger">{{ system.error }}</el-tag>
           <el-tag v-else class="rule-tag" type="info">
-            规则版本：{{ system.health?.logic ? rulesVersion ?? '尚未发布' : '暂不可用' }}
+            规则版本：{{ system.health ? rulesVersion ?? '尚未发布' : '暂不可用' }}
           </el-tag>
           <span v-if="auth.user" class="desktop-account">{{ auth.user.username }} · {{ ROLE_LABELS[auth.user.role] }}</span>
           <div class="desktop-actions">

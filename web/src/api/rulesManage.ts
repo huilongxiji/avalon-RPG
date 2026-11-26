@@ -34,17 +34,17 @@ export const HELP: Record<Category, string> = {
   stacks: '定义战斗中使用的层数、上限、跨场保留及世界 BOSS 免疫规则。',
 }
 export const fetchRecords = (category: Category, draft: boolean) =>
-  request<RuleRecords>(`/api/v1/catalog/manage/${category}?draft=${draft}`)
-export const fetchManageMeta = (draft: boolean) => request<ManageMeta>(`/api/v1/catalog/manage/meta?draft=${draft}`)
+  request<RuleRecords>(`/api/v1/rules/manage/${category}?draft=${draft}`)
+export const fetchManageMeta = (draft: boolean) => request<ManageMeta>(`/api/v1/rules/manage/meta?draft=${draft}`)
 const body = (data: unknown) => ({ body: JSON.stringify(data) })
 export const saveRecord = (category: Category, key: string | null, version_id: number, before_hash: string | null, data: RuleDocument) =>
-  request<RuleRecord>(`/api/v1/edit/manage/${category}${key === null ? '' : `/${encodeURIComponent(key)}`}`,
+  request<RuleRecord>(`/api/v1/rules/manage/${category}${key === null ? '' : `/${encodeURIComponent(key)}`}`,
     { method: key === null ? 'POST' : 'PUT', ...body({ version_id, before_hash, data }) })
 export const checkRecord = (category: Category, key: string | null, version_id: number, before_hash: string | null, data: RuleDocument) =>
-  request<RuleCheck>(`/api/v1/edit/manage/${category}/check${key === null ? '' : `?key=${encodeURIComponent(key)}`}`,
+  request<RuleCheck>(`/api/v1/rules/manage/${category}/check${key === null ? '' : `?key=${encodeURIComponent(key)}`}`,
     { method: 'POST', ...body({ version_id, before_hash, data }) })
 export const deleteRecord = (category: Category, record: RuleRecord, version_id: number) =>
-  request<null>(`/api/v1/edit/manage/${category}/${encodeURIComponent(record.key)}`,
+  request<null>(`/api/v1/rules/manage/${category}/${encodeURIComponent(record.key)}`,
     { method: 'DELETE', ...body({ version_id, before_hash: record.hash }) })
 
 export function emptyDocument(category: Category, meta: ManageMeta): RuleDocument {

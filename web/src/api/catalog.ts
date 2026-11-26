@@ -45,7 +45,6 @@ export interface ItemCard {
   effect_brief: string
   changed: boolean
   added: boolean
-  retired: boolean
   problems: number
 }
 
@@ -140,7 +139,6 @@ export interface ItemDef {
   sets: string[]
   effects: string[]
   sponsor: boolean
-  retired: boolean
 }
 
 export interface ItemDetail {
@@ -159,19 +157,19 @@ export const DAMAGE_LABELS: Record<string, string> = { physical: '物理', magic
 const q = (draft: boolean) => (draft ? '?draft=true' : '')
 
 export function fetchItems(draft = false): Promise<ItemListResponse> {
-  return request<ItemListResponse>(`/api/v1/catalog/items${q(draft)}`)
+  return request<ItemListResponse>(`/api/v1/rules/catalog/items${q(draft)}`)
 }
 
 export function fetchItem(id: number, draft = false): Promise<ItemDetail> {
-  return request<ItemDetail>(`/api/v1/catalog/items/${id}${q(draft)}`)
+  return request<ItemDetail>(`/api/v1/rules/catalog/items/${id}${q(draft)}`)
 }
 
 export function fetchFormulas(draft = false): Promise<FormulaRef[]> {
-  return request<FormulaRef[]>(`/api/v1/catalog/formulas${q(draft)}`)
+  return request<FormulaRef[]>(`/api/v1/rules/catalog/formulas${q(draft)}`)
 }
 
 export function fetchMeta(draft = false): Promise<EditMeta> {
-  return request<EditMeta>(`/api/v1/catalog/meta${q(draft)}`)
+  return request<EditMeta>(`/api/v1/rules/catalog/meta${q(draft)}`)
 }
 
 /** 属性数值的显示：百分比属性加 %，整数不带小数 */
