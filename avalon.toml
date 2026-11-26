@@ -1,4 +1,4 @@
-# 项目根目录标记及 main.py 的统一启动配置。
+# 项目根目录标记；main.py 默认启动后台监护，终端断开不影响组件。
 # 后端配置在 servers/.env；NoneBot 配置在 bot/nonebot/.env.<ENVIRONMENT>。
 [launcher]
 startup_timeout = 120
@@ -12,9 +12,14 @@ shutdown_grace = 10
 # goqbot 自行下载、同步并重启；等待其接替进程，只有确认进程消失超时才补启动。
 goqbot_restart_grace = 120
 goqbot_offline_grace = 300
-# 只监听 backend / nonebot 源码；Vue 使用 Vite HMR，goqbot 自行更新。
+# 持续断线超过宽限后，仅重启本编排拥有且身份明确的 goqbot。
+goqbot_offline_restart = true
+# servers / nonebot 由编排监听源码，避免嵌套重载；Vue 使用 Vite HMR。
 reload = []
 reload_debounce = 0.6
+web_reload = true
+# 每个组件 stdout/stderr 独立写入 data/logs/<组件>.log。
+# launcher.log 仅记录监护事件；默认无需 screen/nohup。
 
 [goqbot]
 # 使用者自行放入对应操作系统和 CPU 架构的程序，程序文件不提交 Git。

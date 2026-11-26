@@ -23,6 +23,7 @@ export default defineConfig(({ mode }) => {
       host: '127.0.0.1',
       port: 5173,
       strictPort: true,
+      hmr: !['0', 'false'].includes(process.env.AVALON_WEB_HMR ?? ''),
       proxy: {
         '/api': { target: api, xfwd: true }, // 保留 Host，供登录请求来源校验
         '/docs': { target: api },

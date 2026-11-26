@@ -7,6 +7,7 @@ starting a game server. The local control server owns transport and authenticati
 from __future__ import annotations
 
 import asyncio
+import copy
 import inspect
 import time
 from dataclasses import dataclass, field
@@ -18,7 +19,7 @@ from typing import Any, Callable
 @dataclass
 class Managed:
     service: Any
-    desired: bool = True
+    desired: bool = False
     process: Any = None
     original_identity: Any = None
     current_identity: Any = None
@@ -45,6 +46,10 @@ class Managed:
     stop_warning: str = ""
     goq_retry_scheduled: bool = False
     generation: int = 0
+    recovery_error: str = ""
+    setup_mode: bool = False
+    needs_config: bool = False
+    next_identity_scan: float = 0.0
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     wake: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -53,22 +58,43 @@ class Supervisor:
     """Manage a single launcher's desired state and its owned process trees."""
 
     def __init__(
-        self, root: Path, services: list[Any], env: dict[str, str], settings: dict[str, Any],
-        *, start_fn: Callable, stop_fn: Callable, probe_fn: Callable,
-        scan_fn: Callable | None = None, stop_matches_fn: Callable | None = None,
-        watcher_fn: Callable | None = None, identity_fn: Callable | None = None,
-        refresh_group_fn: Callable | None = None, clock: Callable[[], float] = time.monotonic,
+        self,
+        root: Path,
+        services: list[Any],
+        env: dict[str, str],
+        settings: dict[str, Any],
+        *,
+        start_fn: Callable,
+        stop_fn: Callable,
+        probe_fn: Callable,
+        scan_fn: Callable | None = None,
+        stop_matches_fn: Callable | None = None,
+        watcher_fn: Callable | None = None,
+        identity_fn: Callable | None = None,
+        refresh_group_fn: Callable | None = None,
+        clock: Callable[[], float] = time.monotonic,
         echo: Callable[[str], None] = print,
+        journal=None,
+        recover_fn: Callable | None = None,
+        configure_reload_fn: Callable | None = None,
     ) -> None:
         self.root, self.env, self.settings = Path(root), env, settings
         self.start_fn, self.stop_fn, self.probe_fn = start_fn, stop_fn, probe_fn
         self.scan_fn, self.stop_matches_fn, self.watcher_fn = scan_fn, stop_matches_fn, watcher_fn
         if identity_fn is None or refresh_group_fn is None:
             from . import processes
+
             identity_fn = identity_fn or processes.identity
             refresh_group_fn = refresh_group_fn or processes.refresh_group
         self.identity_fn, self.refresh_group_fn = identity_fn, refresh_group_fn
         self.clock = clock
+        self.journal = journal
+        self.recover_fn = recover_fn
+        self.configure_reload_fn = configure_reload_fn
+        self._journal_records = journal.load() if journal else {}
+        self._journal_lock = asyncio.Lock()
+        self._restored = False
+        self._next_journal_capture = 0.0
         self.echo = echo
         self.output_error: str | None = None
         self._observed: dict[str, tuple[Any, ...]] = {}
@@ -82,12 +108,137 @@ class Supervisor:
             key = service.key
             if key in self.items:
                 raise ValueError(f"重复组件：{key}")
-            self.items[key] = Managed(service, backoff=initial,
-                                      reload_enabled=key in reload_components and key in {"backend", "nonebot"})
+            self.items[key] = Managed(
+                service,
+                backoff=initial,
+                reload_enabled=(key in reload_components and key in {"servers", "nonebot"})
+                or (
+                    getattr(service, "reload_mode", "") == "vite"
+                    and settings.get("web_reload", True)
+                ),
+            )
+            record = self._journal_records.get(key, {})
+            self.items[key].desired = bool(record.get("desired", False))
+            if "reload" in record:
+                self.items[key].reload_enabled = bool(record["reload"])
+            self.items[key].starts = int(record.get("starts", 0))
+            self.items[key].restarts = int(record.get("restarts", 0))
+            self.items[key].restart_requested = bool(record.get("restart_requested", False))
+            self.items[key].stop_requested = bool(record.get("stop_requested", False))
+            self.items[key].generation = int(record.get("generation", 0))
+            if self.configure_reload_fn:
+                self.items[key].service = self.configure_reload_fn(
+                    service, self.items[key].reload_enabled
+                )
         self.order = self._dependency_order()
 
     def _number(self, name: str, default: float, *, minimum: float = 0.0) -> float:
         return max(minimum, float(self.settings.get(name, default)))
+
+    async def restore(self) -> None:
+        """Recover durable identities before accepting commands or starting workers."""
+        if self._restored:
+            return
+        for key in self.order:
+            await self._recover_item(key)
+        self._restored = True
+        await self._persist()
+
+    async def _recover_item(self, key: str) -> None:
+        record = self._journal_records.get(key)
+        if not record:
+            return
+        from .recovery import recover
+
+        item = self.items[key]
+        result = await self._call(self.recover_fn or recover, item.service, record)
+        item.recovery_error = result.message if result.uncertain else ""
+        if result.uncertain:
+            item.status, item.reason = "unhealthy", result.message
+            return
+        item.process, item.original_identity = result.process, result.original
+        item.current_identity, item.owned = result.current, result.owned
+        item.setup_mode = bool(record.get("setup_mode", False))
+        item.needs_config = bool(record.get("needs_config", False))
+        item.last_ok = record.get("last_ok")
+        item.ever_seen = bool(result.current or result.process or record.get("owned"))
+        item.started_at = self.clock()
+        item.reason = result.message or ("等待恢复组件" if item.desired else "已停止")
+        item.status = "starting" if item.desired else "stopped"
+        if item.needs_config and not item.desired:
+            item.status, item.reason = "needs_config", "请填写 goqbot 配置后显式 start goqbot"
+
+    async def _persist(self) -> None:
+        if self.journal is None:
+            return
+        from .recovery import process_record
+
+        async with self._journal_lock:
+            # Freeze intent before off-thread system calls. Process scans must not
+            # block the event loop, control channel or another component's probe.
+            snapshots = {key: copy.copy(item) for key, item in self.items.items()}
+            previous = self._journal_records
+            refresh = self.clock() >= self._next_journal_capture
+
+            def capture():
+                return {
+                    key: process_record(item, previous.get(key), capture_metadata=refresh)
+                    for key, item in snapshots.items()
+                }
+
+            records = await self._call(capture)
+            if refresh:
+                self._next_journal_capture = self.clock() + 0.5
+            if records != self._journal_records:
+                await self._call(self.journal.save, records)
+                self._journal_records = records
+
+    async def stop_offline(
+        self, targets: list[str] | None = None, *, owned_only: bool = False
+    ) -> dict:
+        """Recover and stop recorded processes without ever launching a component."""
+        await self.restore()
+        keys = set(self.order if not targets or "all" in targets else targets)
+        unknown = keys - self.items.keys()
+        if unknown:
+            return {
+                "ok": False,
+                "error": "未配置组件：" + ", ".join(sorted(unknown)),
+                "states": self.states(),
+            }
+        errors = []
+        for key in reversed(self.order):
+            if key not in keys:
+                continue
+            item = self.items[key]
+            item.desired = False
+            item.restart_requested = False
+            item.stop_requested = False
+            item.generation += 1
+        await self._persist()
+        for key in reversed(self.order):
+            if key not in keys:
+                continue
+            item = self.items[key]
+            try:
+                if item.recovery_error:
+                    raise RuntimeError(item.recovery_error)
+                if not owned_only or item.owned:
+                    await self._stop(item, explicit=not owned_only)
+                elif item.current_identity is not None:
+                    item.status, item.reason = "external", "保留非本次管理的已有进程"
+                else:
+                    item.status, item.reason = "stopped", "组件未运行"
+            except Exception as exc:
+                item.status, item.reason = "unhealthy", str(exc)
+                errors.append(f"{key}：{exc}")
+        await self._persist()
+        return {
+            "ok": not errors,
+            "error": "；".join(errors) if errors else None,
+            "message": "组件已停止" if not errors else "部分组件未能确认停止",
+            "states": self.states(),
+        }
 
     def _dependency_order(self) -> list[str]:
         result: list[str] = []
@@ -126,13 +277,29 @@ class Supervisor:
             pid = getattr(item.current_identity, "pid", None)
             if pid is None and item.process is not None and item.process.poll() is None:
                 pid = item.process.pid
-            result.append({
-                "key": key, "name": item.service.name, "status": item.status,
-                "pid": pid, "restarts": item.restarts, "counter": item.restarts,
-                "last_ok": item.last_ok, "message": item.reason, "reason": item.reason,
-                "desired": "running" if item.desired else "stopped", "owned": item.owned,
-                "reload": item.reload_enabled, "failures": item.failures,
-            })
+            result.append(
+                {
+                    "key": key,
+                    "name": item.service.name,
+                    "status": item.status,
+                    "pid": pid,
+                    "restarts": item.restarts,
+                    "counter": item.restarts,
+                    "last_ok": item.last_ok,
+                    "message": item.reason,
+                    "reason": item.reason,
+                    "desired": "running" if item.desired else "stopped",
+                    "owned": item.owned,
+                    "reload": item.reload_enabled,
+                    "reload_mode": getattr(item.service, "reload_mode", "watch"),
+                    "failures": item.failures,
+                    "log": str(self.root / "data/logs" / f"{key}.log"),
+                    "generation": item.generation,
+                    "starts": item.starts,
+                    "pending": item.restart_requested or item.stop_requested,
+                    "logfile": str(self.root / "data/logs" / f"{key}.log"),
+                }
+            )
         return result
 
     def request_shutdown(self) -> None:
@@ -140,13 +307,18 @@ class Supervisor:
         for item in self.items.values():
             item.wake.set()
 
-    async def command(self, action: str, targets: list[str] | None = None,
-                      options: dict[str, Any] | None = None) -> dict[str, Any]:
+    async def command(
+        self, action: str, targets: list[str] | None = None, options: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         options = options or {}
         keys = list(self.order) if not targets or "all" in targets else list(dict.fromkeys(targets))
         unknown = [key for key in (targets or []) if key != "all" and key not in self.items]
         if unknown:
-            return {"ok": False, "error": "未配置组件：" + ", ".join(unknown), "states": self.states()}
+            return {
+                "ok": False,
+                "error": "未配置组件：" + ", ".join(unknown),
+                "states": self.states(),
+            }
         if action == "status":
             return {"ok": True, "states": self.states(keys)}
         if action == "down":
@@ -158,26 +330,37 @@ class Supervisor:
         if self.stopping.is_set():
             return {"ok": False, "error": "启动器正在退出", "states": self.states()}
         if action == "reload":
-            unsupported = [key for key in keys if key not in {"backend", "nonebot"}]
+            unsupported = [key for key in keys if key not in {"servers", "nonebot", "web"}]
             if unsupported:
-                return {"ok": False, "error": "仅 backend、nonebot 支持代码监听；goqbot 自行管理，web 使用 Vite HMR",
-                        "states": self.states()}
+                return {
+                    "ok": False,
+                    "error": "servers、nonebot 支持源码监听，web 支持 Vite HMR；goqbot 自行更新",
+                    "states": self.states(),
+                }
             for key in keys:
                 item = self.items[key]
-                item.reload_enabled = bool(options.get("enabled", True))
+                enabled = bool(options.get("enabled", True))
+                changed = item.reload_enabled != enabled
+                item.reload_enabled = enabled
+                if self.configure_reload_fn:
+                    item.service = self.configure_reload_fn(item.service, enabled)
+                if key == "web" and changed and item.desired:
+                    item.restart_requested = True
                 item.generation += 1
                 item.wake.set()
+            await self._persist()
             return {"ok": True, "accepted": True, "states": self.states()}
 
         def enable(key: str, *, dependencies: bool = True) -> None:
             item = self.items[key]
-            if dependencies:
+            if dependencies and not getattr(item.service, "setup_required", False):
                 for dependency in item.service.dependencies:
                     enable(dependency)
             if not item.desired and key == "goqbot":
                 item.ever_seen = False
                 item.goq_retry_scheduled = False
             item.desired = True
+            item.needs_config = False
             item.stop_requested = False
             item.stop_guard = False
             item.stop_warning = ""
@@ -202,13 +385,17 @@ class Supervisor:
                 enable(key, dependencies=False)
                 item.restart_requested = True
                 item.reason = "已请求重启"
+        await self._persist()
         return {"ok": True, "accepted": True, "states": self.states()}
 
     async def run(self) -> None:
         if self.running:
             raise RuntimeError("Supervisor 已经运行")
+        await self.restore()
         self.running = True
-        tasks = [asyncio.create_task(self._worker(key), name=f"supervise-{key}") for key in self.order]
+        tasks = [
+            asyncio.create_task(self._worker(key), name=f"supervise-{key}") for key in self.order
+        ]
         self.started.set()
         try:
             await self.stopping.wait()
@@ -228,6 +415,9 @@ class Supervisor:
                             cleanup_errors.append(f"{key}：{exc}")
                         self._announce(key)
             self.running = False
+            for item in self.items.values():
+                item.desired = False
+            await self._persist()
             if cleanup_errors:
                 raise RuntimeError("部分组件未能确认停止；" + "；".join(cleanup_errors))
 
@@ -240,10 +430,17 @@ class Supervisor:
             except Exception as exc:
                 item.status, item.reason = "unhealthy", f"监督检查失败：{exc}"
             self._announce(key)
+            try:
+                await self._persist()
+            except Exception as exc:
+                item.status, item.reason = "unhealthy", f"无法持久化组件状态：{exc}"
+                self.request_shutdown()
             if self.stopping.is_set():
                 break
             try:
-                await asyncio.wait_for(item.wake.wait(), self._number("poll_interval", 0.5, minimum=0.01))
+                await asyncio.wait_for(
+                    item.wake.wait(), self._number("poll_interval", 0.5, minimum=0.01)
+                )
             except TimeoutError:
                 pass
 
@@ -253,11 +450,22 @@ class Supervisor:
         if self._observed.get(key) == current:
             return
         self._observed[key] = current
-        labels = {"starting": "等待就绪", "running": "运行中", "external": "附着已有进程",
-                  "stopped": "已停止", "restarting": "等待重启", "unhealthy": "需要检查", "offline": "连接离线"}
-        pid = f"（PID {state['pid']}）" if state['pid'] is not None else ""
+        labels = {
+            "starting": "等待就绪",
+            "running": "运行中",
+            "external": "附着已有进程",
+            "stopped": "已停止",
+            "restarting": "等待重启",
+            "unhealthy": "需要检查",
+            "offline": "连接离线",
+            "unavailable": "暂不可用",
+            "needs_config": "等待配置",
+        }
+        pid = f"（PID {state['pid']}）" if state["pid"] is not None else ""
         try:
-            self.echo(f"[{state['name']}] {labels.get(state['status'], state['status'])}{pid}：{state['reason']}")
+            self.echo(
+                f"[{state['name']}] {labels.get(state['status'], state['status'])}{pid}：{state['reason']}"
+            )
         except (OSError, ValueError) as exc:
             # SSH/terminal loss can close the fd (OSError) or TextIO stream
             # (ValueError). Logging must not stop a worker or skip cleanup.
@@ -272,10 +480,23 @@ class Supervisor:
         async with item.lock:
             if self.stopping.is_set():
                 return
-            if item.original_identity is not None:
+            if item.recovery_error:
+                await self._recover_item(key)
+                if item.recovery_error:
+                    item.status, item.reason = "unhealthy", item.recovery_error
+                    return
+            if item.original_identity is not None and self.clock() >= item.next_identity_scan:
                 await self._call(self.refresh_group_fn, item.original_identity)
+                item.next_identity_scan = self.clock() + max(
+                    0.5, self._number("poll_interval", 0.5, minimum=0.01)
+                )
             if not item.desired:
-                if item.process is not None or item.current_identity is not None or item.stop_requested or item.stop_guard:
+                if (
+                    item.process is not None
+                    or item.current_identity is not None
+                    or item.stop_requested
+                    or item.stop_guard
+                ):
                     explicit = item.stop_requested or item.stop_guard
                     generation = item.generation
                     await self._stop(item, explicit=explicit)
@@ -283,11 +504,17 @@ class Supervisor:
                         item.stop_requested = False
                 if item.stop_warning:
                     item.status, item.reason = "unhealthy", item.stop_warning
+                elif item.needs_config:
+                    item.status, item.reason = (
+                        "needs_config",
+                        "已生成 goqbot 配置；填写后显式 start goqbot",
+                    )
                 else:
                     item.status, item.reason = "stopped", "已手动停止；不会自动启动"
                 return
             if item.restart_requested:
                 item.restart_requested = False
+                item.status, item.reason = "restarting", "正在停止旧进程并重启当前组件"
                 generation = item.generation
                 try:
                     await self._stop(item, explicit=True)
@@ -301,13 +528,18 @@ class Supervisor:
                     item.goq_retry_scheduled = False
                 if not item.desired or self.stopping.is_set():
                     return
-            if item.reload_enabled and self.watcher_fn and key in {"backend", "nonebot"}:
+            if item.reload_enabled and self.watcher_fn and key in {"servers", "nonebot"}:
                 generation = item.generation
                 changed = await self._call(self.watcher_fn, item.service)
-                if (generation != item.generation or not item.reload_enabled
-                        or not item.desired or self.stopping.is_set()):
+                if (
+                    generation != item.generation
+                    or not item.reload_enabled
+                    or not item.desired
+                    or self.stopping.is_set()
+                ):
                     return
                 if changed:
+                    item.status, item.reason = "restarting", "源码已变更，正在重启当前组件"
                     try:
                         await self._stop(item, explicit=True)
                     except Exception:
@@ -317,14 +549,23 @@ class Supervisor:
                     item.reason = "代码已变更，正在重载当前组件"
                     if not item.desired or self.stopping.is_set():
                         return
+            unavailable = getattr(item.service, "unavailable_reason", "")
+            if unavailable and item.process is None and item.current_identity is None:
+                item.status, item.reason = "unavailable", unavailable
+                return
             if key == "goqbot":
+                if await self._setup(item):
+                    return
                 await self._goqbot(item)
             else:
                 await self._normal(item)
 
     def _dependencies(self, item: Managed) -> list[str]:
-        return [key for key in item.service.dependencies
-                if not self.items[key].desired or self.items[key].status not in {"running", "external"}]
+        return [
+            key
+            for key in item.service.dependencies
+            if not self.items[key].desired or self.items[key].status not in {"running", "external"}
+        ]
 
     def _waiting(self, item: Managed, dependencies: list[str]) -> None:
         item.status = "starting"
@@ -342,6 +583,7 @@ class Supervisor:
             self._retry(item, f"启动失败：{exc}")
             return
         item.process = process
+        item.setup_mode = bool(getattr(process, "_avalon_setup_required", False))
         item.owned = True
         item.original_identity = getattr(process, "_avalon_identity", None)
         if item.original_identity is None:
@@ -366,8 +608,11 @@ class Supervisor:
         warning = ""
         was_owned = item.owned
         uncertain_ownership = False
-        known = {(identity.pid, identity.created) for identity in
-                 (item.current_identity, item.original_identity) if identity is not None}
+        known = {
+            (identity.pid, identity.created)
+            for identity in (item.current_identity, item.original_identity)
+            if identity is not None
+        }
         if item.service.key == "goqbot":
             if explicit or was_owned:
                 if self.scan_fn is None:
@@ -404,7 +649,9 @@ class Supervisor:
                 if not explicit and len(scan.processes) > 1:
                     warning = "停止后存在多个 goqbot 匹配，未猜测结束其余进程"
                     break
-                if uncertain_ownership and any((value.pid, value.created) not in known for value in scan.processes):
+                if uncertain_ownership and any(
+                    (value.pid, value.created) not in known for value in scan.processes
+                ):
                     warning = "停止后仍有无法确认归属的 goqbot 进程，未猜测结束"
                     break
                 if attempt == 3:
@@ -494,6 +741,36 @@ class Supervisor:
             await self._stop(item, explicit=False)
             self._retry(item, "连续健康检查失败")
 
+    async def _setup(self, item: Managed) -> bool:
+        """Native first-run config generation never becomes a crash/restart loop."""
+        if not item.setup_mode:
+            if getattr(item.service, "setup_required", False) and item.process is None:
+                await self._spawn(item)
+                if item.setup_mode:
+                    item.status, item.reason = "starting", "goqbot 正在首次生成配置，完成后等待填写"
+                return True
+            return False
+        generated = item.service.config_path.is_file()
+        exited = item.process is None or item.process.poll() is not None
+        if (
+            not generated
+            and not exited
+            and self.clock() - item.started_at < self._number("startup_timeout", 120)
+        ):
+            item.status, item.reason = "starting", "goqbot 正在首次生成配置，完成后等待填写"
+            return True
+        await self._stop(item, explicit=False)
+        item.setup_mode = False
+        item.needs_config = True
+        item.desired = False
+        item.status = "needs_config"
+        item.reason = (
+            "已生成 goqbot 配置；填写后显式 start goqbot"
+            if generated
+            else "goqbot 未能生成配置；请检查独立日志及程序版本后重新 start goqbot"
+        )
+        return True
+
     async def _goqbot(self, item: Managed) -> None:
         if self.scan_fn is None:
             item.status, item.reason = "unhealthy", "缺少精确进程扫描器；不会猜测启动 goqbot"
@@ -514,7 +791,10 @@ class Supervisor:
             item.healthy_since = None
             # Even a scanner's empty result cannot override our own live child.
             if item.process is not None and item.process.poll() is None:
-                item.status, item.reason = "starting", "本次启动的 goqbot 仍在运行，等待精确进程识别"
+                item.status, item.reason = (
+                    "starting",
+                    "本次启动的 goqbot 仍在运行，等待精确进程识别",
+                )
                 return
             item.current_identity = None
             if item.ever_seen and not item.goq_retry_scheduled:
@@ -522,7 +802,10 @@ class Supervisor:
                     item.lost_since = now
                 elapsed = now - item.lost_since
                 if elapsed < self._number("goqbot_restart_grace", 120):
-                    item.status, item.reason = "restarting", "等待 goqbot 自行更新或重启接替，不重复启动"
+                    item.status, item.reason = (
+                        "restarting",
+                        "等待 goqbot 自行更新或重启接替，不重复启动",
+                    )
                     return
                 self._retry(item, "goqbot 自行重启宽限已结束，精确扫描确认进程不存在")
                 item.goq_retry_scheduled = True
@@ -542,14 +825,20 @@ class Supervisor:
                 # Adopt it instead of terminating it as part of recovery.
                 latest = await self._call(self.scan_fn, item.service)
                 if latest.uncertain or len(latest.processes) > 1:
-                    item.status, item.reason = "unhealthy", latest.message or "清理后进程归属不确定，取消重复启动"
+                    item.status, item.reason = (
+                        "unhealthy",
+                        latest.message or "清理后进程归属不确定，取消重复启动",
+                    )
                     return
                 if latest.processes:
                     item.current_identity = latest.processes[0]
                     item.lost_since = None
                     item.goq_retry_scheduled = False
                     item.next_probe = 0.0
-                    item.status, item.reason = "starting", "已发现 goqbot 自行重启接替，取消重复启动"
+                    item.status, item.reason = (
+                        "starting",
+                        "已发现 goqbot 自行重启接替，取消重复启动",
+                    )
                     return
             await self._spawn(item)
             return
@@ -588,3 +877,7 @@ class Supervisor:
             item.status, item.reason = "starting", reason or "OneBot 暂时断线，等待自行恢复"
         else:
             item.status, item.reason = "offline", reason or "OneBot 断线超过宽限，请检查登录与连接"
+            if item.owned and self.settings.get("goqbot_offline_restart", True):
+                await self._stop(item, explicit=False)
+                item.ever_seen = False
+                self._retry(item, "OneBot 连续离线超过宽限，重启本次管理的 goqbot")

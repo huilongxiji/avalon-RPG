@@ -6,6 +6,7 @@ refresh_group 记录；父进程退出后，仍存活的已记录成员作为组
 
 from __future__ import annotations
 
+import math
 import os
 import signal
 import threading
@@ -48,10 +49,11 @@ _DENIED = (psutil.AccessDenied, PermissionError)
 
 
 def _processes():
-    # process_iter 缓存 Process 对象；同一个 PID 被复用后不能沿用旧 exe/创建时间。
-    for cached in psutil.process_iter():
+    # A fresh PID snapshot avoids process_iter's module-level Process cache being
+    # shared by concurrent scan/refresh workers, and never reuses cached identity.
+    for pid in psutil.pids():
         try:
-            yield psutil.Process(cached.pid)
+            yield psutil.Process(pid)
         except _GONE:
             continue
 
@@ -98,6 +100,117 @@ def alive(value: ProcessIdentity) -> bool:
         return _verified(value) is not None
     except (*_DENIED, OSError):
         return False
+
+
+def verify_identity(value: ProcessIdentity) -> psutil.Process | None:
+    """Strict identity check for recovery: unreadable is not the same as absent."""
+    if (
+        type(value.pid) is not int
+        or value.pid <= 0
+        or type(value.created) not in (int, float)
+        or not math.isfinite(value.created)
+        or value.created <= 0
+    ):
+        raise ProcessControlError("进程身份记录无效")
+    try:
+        return _verified(value)
+    except (*_DENIED, OSError):
+        raise ProcessControlError("无法读取已记录进程的身份；不会猜测启动或结束进程") from None
+
+
+def describe_process(value: ProcessIdentity) -> dict[str, object] | None:
+    """Capture a command fingerprint without trusting a PID alone.
+
+    The caller stores this only in its private journal, never in public status/logs.
+    The process is re-verified after reads to reject PID reuse during inspection.
+    """
+    process = verify_identity(value)
+    if process is None:
+        return None
+    try:
+        result = {"exe": process.exe(), "cmdline": process.cmdline(), "cwd": process.cwd()}
+        if not result["exe"] or not result["cmdline"]:
+            raise ProcessControlError("已记录进程的命令信息不完整，不能恢复管理")
+        return result if verify_identity(value) is not None else None
+    except _GONE:
+        return None
+    except (*_DENIED, OSError):
+        raise ProcessControlError("无法读取已记录进程的命令和目录，不能恢复管理") from None
+
+
+def group_snapshot(value: ProcessIdentity) -> dict[str, object]:
+    """Serialize already captured members without another full process-table scan.
+
+    Each supervision tick refreshes its own group. Repeating that scan for every
+    component whenever any worker journals state causes quadratic work and can
+    starve the control loop and goqbot scanner under short polling intervals.
+    """
+    with _lock:
+        group = _groups.get(value)
+        members = set(group.members) if group is not None else {value}
+        pgid, sid = (group.pgid, group.sid) if group is not None else (value.pid, value.pid)
+    live = [member for member in members if verify_identity(member) is not None]
+    return {
+        "version": 1,
+        "pgid": pgid,
+        "sid": sid,
+        "members": [
+            {"pid": member.pid, "created": member.created}
+            for member in sorted(live, key=lambda member: (member.pid, member.created))
+        ],
+    }
+
+
+def restore_group(value: ProcessIdentity, snapshot: dict[str, object]) -> ScanResult:
+    """Restore only journaled identities; a numeric session is never sufficient proof.
+
+    Previously captured detached descendants remain owned by identity. Discovering
+    additional session members requires a still-live previously recorded anchor.
+    """
+    if (
+        not isinstance(snapshot, dict)
+        or snapshot.get("version") != 1
+        or type(snapshot.get("pgid")) is not int
+        or snapshot["pgid"] != value.pid
+        or type(snapshot.get("sid")) is not int
+        or snapshot["sid"] != value.pid
+        or not isinstance(snapshot.get("members"), list)
+        or len(snapshot["members"]) > 4096
+    ):
+        return ScanResult([], True, "已记录进程组格式无效，不能恢复管理")
+    known = set()
+    try:
+        for entry in snapshot["members"]:
+            if not isinstance(entry, dict) or set(entry) != {"pid", "created"}:
+                raise ProcessControlError("已记录进程组成员格式无效")
+            member = ProcessIdentity(entry["pid"], entry["created"])
+            if member.created < value.created:
+                raise ProcessControlError("已记录成员早于原进程创建，不能确认归属")
+            if verify_identity(member) is not None:
+                known.add(member)
+        if verify_identity(value) is not None:
+            if os.name == "posix" and (
+                os.getpgid(value.pid) != value.pid or os.getsid(value.pid) != value.pid
+            ):
+                raise ProcessControlError("原进程会话已改变，不能恢复管理")
+            known.add(value)
+        with _lock:
+            _groups[value] = _Group(value.pid, value.pid, known)
+        # refresh_group only accepts new session members while an identity anchor
+        # is alive; it also tracks descendants of those verified members.
+        refresh_group(value)
+        with _lock:
+            found = set(_groups[value].members)
+        live = [member for member in found if verify_identity(member) is not None]
+        if not live and os.name == "posix" and _unanchored_group_exists(value):
+            return ScanResult([], True, "发现无身份锚点的残留进程组，不能安全恢复或重复启动")
+        return ScanResult(sorted(live, key=lambda member: member.pid))
+    except (ProcessControlError, *_DENIED, OSError, TypeError, ValueError):
+        return ScanResult(
+            sorted(known, key=lambda member: member.pid),
+            True,
+            "部分已记录进程无法核实，不能安全恢复或重复启动",
+        )
 
 
 def _path(value: str, cwd: str | None) -> str | None:
@@ -176,7 +289,9 @@ def find_goqbot(executable: Path, config: Path) -> ScanResult:
                     arg for arg in (arguments or [])[:2] if arg and not arg.startswith("-")
                 ]
                 absolute_paths = [path for path in paths if Path(path).is_absolute()]
-                resolved = [_scan_read(lambda path=path: _path(path, None)) for path in absolute_paths]
+                resolved = [
+                    _scan_read(lambda path=path: _path(path, None)) for path in absolute_paths
+                ]
                 program_matches = wanted_exe in resolved
                 candidate = any(
                     value is None and os.path.normcase(Path(path).name) in wanted_names
@@ -189,7 +304,10 @@ def find_goqbot(executable: Path, config: Path) -> ScanResult:
                     if relative_paths:
                         cwd = _scan_read(process.cwd) or None
                         cwd_read = True
-                        resolved = [_scan_read(lambda path=path, cwd=cwd: _path(path, cwd)) for path in relative_paths]
+                        resolved = [
+                            _scan_read(lambda path=path, cwd=cwd: _path(path, cwd))
+                            for path in relative_paths
+                        ]
                         program_matches = wanted_exe in resolved
                         candidate = candidate or any(
                             value is None and os.path.normcase(Path(path).name) in wanted_names
@@ -218,7 +336,9 @@ def find_goqbot(executable: Path, config: Path) -> ScanResult:
                     continue
                 if not Path(config_arg).is_absolute() and not cwd_read:
                     cwd = _scan_read(process.cwd) or None
-                actual_config = _scan_read(lambda config_arg=config_arg, cwd=cwd: _path(config_arg, cwd))
+                actual_config = _scan_read(
+                    lambda config_arg=config_arg, cwd=cwd: _path(config_arg, cwd)
+                )
                 if actual_config is None:
                     uncertain = True
                     continue
@@ -236,7 +356,9 @@ def find_goqbot(executable: Path, config: Path) -> ScanResult:
                 uncertain = uncertain or candidate
     except (*_DENIED, OSError):
         uncertain = True
-    message = "部分候选进程信息无法读取或配置参数有歧义，不能确认是否存在其他实例" if uncertain else ""
+    message = (
+        "部分候选进程信息无法读取或配置参数有歧义，不能确认是否存在其他实例" if uncertain else ""
+    )
     if missing_config:
         message = "发现程序路径匹配但缺少 -config 参数的进程，无法确认配置归属；不会重复启动"
     return ScanResult(sorted(matches, key=lambda item: item.pid), uncertain, message)
@@ -263,7 +385,11 @@ def _capture_descendants(value: ProcessIdentity) -> set[ProcessIdentity]:
 
 def _session_matches(value: ProcessIdentity, group: _Group) -> bool:
     try:
-        return _verified(value) is not None and os.getpgid(value.pid) == group.pgid and os.getsid(value.pid) == group.sid
+        return (
+            _verified(value) is not None
+            and os.getpgid(value.pid) == group.pgid
+            and os.getsid(value.pid) == group.sid
+        )
     except (*_GONE, *_DENIED):
         return False
 
@@ -284,7 +410,11 @@ def refresh_group(value: ProcessIdentity) -> None:
         group = _groups.get(value)
     if group is None:
         try:
-            if _verified(value) is None or os.getpgid(value.pid) != value.pid or os.getsid(value.pid) != value.pid:
+            if (
+                _verified(value) is None
+                or os.getpgid(value.pid) != value.pid
+                or os.getsid(value.pid) != value.pid
+            ):
                 return
         except (*_GONE, *_DENIED, OSError):
             return
@@ -410,7 +540,11 @@ def _unanchored_group_exists(value: ProcessIdentity) -> bool:
     try:
         for process in _processes():
             try:
-                if os.getpgid(process.pid) == value.pid and os.getsid(process.pid) == value.pid and _same_user(process):
+                if (
+                    os.getpgid(process.pid) == value.pid
+                    and os.getsid(process.pid) == value.pid
+                    and _same_user(process)
+                ):
                     if process.status() != psutil.STATUS_ZOMBIE:
                         return True
             except _GONE:

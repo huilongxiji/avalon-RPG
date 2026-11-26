@@ -3,6 +3,7 @@
 InstanceLock 必须由调用方在创建进程或 ControlServer 前持有，退出时最后释放。
 运行记录含临时 IPC 凭据，只写入 data/run；业务配置仍在 avalon.toml。
 """
+
 from __future__ import annotations
 
 import errno
@@ -27,7 +28,7 @@ MAX_HEADERS = 16384
 MAX_RESPONSE = 1024 * 1024
 READ_TIMEOUT = 3.0
 ACTIONS = frozenset({"status", "start", "stop", "restart", "reload", "down"})
-TARGETS = frozenset({"backend", "nonebot", "goqbot", "web", "all"})
+TARGETS = frozenset({"servers", "backend", "nonebot", "goqbot", "web", "all"})
 IDENTITY_FIELDS = ("protocol", "root", "pid", "created_at", "instance_id")
 
 
@@ -56,12 +57,18 @@ def _payload(value: Any) -> dict[str, Any]:
     if not isinstance(action, str) or action not in ACTIONS:
         raise ControlError("不支持的控制操作")
     targets = value.get("targets", [])
-    if (not isinstance(targets, list) or len(targets) > len(TARGETS)
-            or any(not isinstance(t, str) or t not in TARGETS for t in targets)
-            or len(set(targets)) != len(targets)
-            or ("all" in targets and len(targets) != 1)):
-        raise ControlError("控制目标须为 backend、nonebot、goqbot、web 或单独的 all")
-    result = {"action": action, "targets": list(targets)}
+    if (
+        not isinstance(targets, list)
+        or len(targets) > len(TARGETS)
+        or any(not isinstance(t, str) or t not in TARGETS for t in targets)
+        or len(set(targets)) != len(targets)
+        or ("all" in targets and len(targets) != 1)
+    ):
+        raise ControlError("控制目标须为 servers、nonebot、goqbot、web 或单独的 all")
+    targets = ["servers" if target == "backend" else target for target in targets]
+    if len(set(targets)) != len(targets):
+        raise ControlError("组件不能重复；backend 是 servers 的别名")
+    result = {"action": action, "targets": targets}
     if "enabled" in value:
         if type(value["enabled"]) is not bool:
             raise ControlError("enabled 必须为布尔值")
@@ -91,17 +98,21 @@ class InstanceLock:
                 raise ControlError("启动器实例锁必须是普通文件")
             if os.name == "nt":
                 import msvcrt
+
                 if os.fstat(stream.fileno()).st_size == 0:
                     stream.write(b"0")
                 stream.seek(0)
                 msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
             else:
                 import fcntl
+
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
             stream.close()
             if exc.errno in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
-                raise AlreadyRunningError("本项目已有启动器运行；请使用 status 查看或通过控制命令操作") from exc
+                raise AlreadyRunningError(
+                    "本项目已有启动器运行；请使用 status 查看或通过控制命令操作"
+                ) from exc
             raise ControlError("无法获取启动器实例锁") from exc
         except BaseException:
             stream.close()
@@ -116,10 +127,12 @@ class InstanceLock:
         try:
             if os.name == "nt":
                 import msvcrt
+
                 stream.seek(0)
                 msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
             else:
                 import fcntl
+
                 fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
         finally:
             stream.close()
@@ -134,7 +147,9 @@ class InstanceLock:
 def _read_manifest(root: Path) -> dict[str, Any]:
     path = root / "data" / "run" / MANIFEST_NAME
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        fd = os.open(
+            path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        )
         with os.fdopen(fd, "rb") as stream:
             info = os.fstat(stream.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BODY:
@@ -150,18 +165,26 @@ def _read_manifest(root: Path) -> dict[str, Any]:
         raise ControlError("启动器运行记录无效")
     port, pid, created = value.get("port"), value.get("pid"), value.get("created_at")
     secret, identity = value.get("secret"), value.get("instance_id")
-    valid = (type(value.get("protocol")) is int and value["protocol"] == PROTOCOL_VERSION
-             and isinstance(value.get("root"), str)
-             and os.path.normcase(value["root"]) == os.path.normcase(str(root))
-             and type(port) is int and 1 <= port <= 65535
-             and type(pid) is int and pid > 0
-             and type(created) in (int, float) and math.isfinite(created)
-             and 0 < created <= time.time() + 60
-             and isinstance(secret, str) and len(secret) == 64
-             and all(c in "0123456789abcdef" for c in secret)
-             and isinstance(identity, str) and len(identity) == 32
-             and all(c in "0123456789abcdef" for c in identity)
-             and not any(key in value for key in ("host", "url", "endpoint")))
+    valid = (
+        type(value.get("protocol")) is int
+        and value["protocol"] == PROTOCOL_VERSION
+        and isinstance(value.get("root"), str)
+        and os.path.normcase(value["root"]) == os.path.normcase(str(root))
+        and type(port) is int
+        and 1 <= port <= 65535
+        and type(pid) is int
+        and pid > 0
+        and type(created) in (int, float)
+        and math.isfinite(created)
+        and 0 < created <= time.time() + 60
+        and isinstance(secret, str)
+        and len(secret) == 64
+        and all(c in "0123456789abcdef" for c in secret)
+        and isinstance(identity, str)
+        and len(identity) == 32
+        and all(c in "0123456789abcdef" for c in identity)
+        and not any(key in value for key in ("host", "url", "endpoint"))
+    )
     if not valid:
         raise ControlError("启动器运行记录不属于本项目或协议无效；不会连接其他服务")
     return value
@@ -188,30 +211,50 @@ def _exit_result(root: Path, instance_id: str, *, stale_manifest: bool = False) 
         fd = os.open(_exit_path(root, instance_id), flags)
         with os.fdopen(fd, "rb") as stream:
             info = os.fstat(stream.fileno())
-            if (not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BODY
-                    or (os.name != "nt" and info.st_mode & 0o077)):
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_size > MAX_BODY
+                or (os.name != "nt" and info.st_mode & 0o077)
+            ):
                 raise ValueError
             value = json.loads(stream.read(MAX_BODY + 1))
         finished = value.get("finished_at") if isinstance(value, dict) else None
-        valid = (isinstance(value, dict)
-                 and set(value) == {"protocol", "root", "instance_id", "finished_at", "ok", "error"}
-                 and type(value["protocol"]) is int and value["protocol"] == PROTOCOL_VERSION
-                 and value["root"] == str(root) and value["instance_id"] == instance_id
-                 and type(finished) in (int, float) and math.isfinite(finished)
-                 and 0 < finished <= time.time() + 60
-                 and type(value["ok"]) is bool
-                 and isinstance(value["error"], str)
-                 and value["ok"] == (value["error"] == ""))
+        valid = (
+            isinstance(value, dict)
+            and set(value) == {"protocol", "root", "instance_id", "finished_at", "ok", "error"}
+            and type(value["protocol"]) is int
+            and value["protocol"] == PROTOCOL_VERSION
+            and value["root"] == str(root)
+            and value["instance_id"] == instance_id
+            and type(finished) in (int, float)
+            and math.isfinite(finished)
+            and 0 < finished <= time.time() + 60
+            and type(value["ok"]) is bool
+            and isinstance(value["error"], str)
+            and value["ok"] == (value["error"] == "")
+        )
         if not valid:
             raise ValueError
     except FileNotFoundError:
-        return {**result, "ok": False, "error": "启动器已退出，但无法确认组件清理结果（退出回执缺失，请检查运行日志）"}
+        return {
+            **result,
+            "ok": False,
+            "error": "启动器已退出，但无法确认组件清理结果（退出回执缺失，请检查运行日志）",
+        }
     except (OSError, ValueError, UnicodeError):
-        return {**result, "ok": False, "error": "启动器已退出，但无法确认组件清理结果（退出回执不可读或无效，请检查运行目录权限及日志）"}
+        return {
+            **result,
+            "ok": False,
+            "error": "启动器已退出，但无法确认组件清理结果（退出回执不可读或无效，请检查运行目录权限及日志）",
+        }
     if not value["ok"]:
         return {**result, "ok": False, "error": "启动器已退出，但组件清理失败：" + value["error"]}
     if stale_manifest:
-        return {**result, "ok": False, "error": "启动器已退出，但运行记录仍残留，无法确认收尾完成；请检查运行目录权限及日志"}
+        return {
+            **result,
+            "ok": False,
+            "error": "启动器已退出，但运行记录仍残留，无法确认收尾完成；请检查运行目录权限及日志",
+        }
     return {**result, "ok": True, "message": "启动器已退出，本次管理的组件已完成停止清理。"}
 
 
@@ -222,7 +265,9 @@ def _probe_instance_lock(root: Path) -> BinaryIO | None:
         fd = os.open(path, os.O_RDWR | getattr(os, "O_NOFOLLOW", 0))
         stream = os.fdopen(fd, "r+b", buffering=0)
     except OSError as exc:
-        raise ControlError("无法确认启动器退出：实例锁文件缺失或不可访问，请检查 data/run 权限") from exc
+        raise ControlError(
+            "无法确认启动器退出：实例锁文件缺失或不可访问，请检查 data/run 权限"
+        ) from exc
     try:
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode):
@@ -230,12 +275,14 @@ def _probe_instance_lock(root: Path) -> BinaryIO | None:
         try:
             if os.name == "nt":
                 import msvcrt
+
                 if info.st_size == 0:
                     raise ControlError("无法确认启动器退出：实例锁文件无效")
                 stream.seek(0)
                 msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
             else:
                 import fcntl
+
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
             if exc.errno in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
@@ -243,8 +290,10 @@ def _probe_instance_lock(root: Path) -> BinaryIO | None:
                 return None
             raise
         current = path.stat(follow_symlinks=False)
-        if (not stat.S_ISREG(current.st_mode)
-                or (info.st_dev, info.st_ino) != (current.st_dev, current.st_ino)):
+        if not stat.S_ISREG(current.st_mode) or (info.st_dev, info.st_ino) != (
+            current.st_dev,
+            current.st_ino,
+        ):
             raise ControlError("无法确认启动器退出：实例锁文件已被替换")
         return stream
     except OSError as exc:
@@ -255,6 +304,20 @@ def _probe_instance_lock(root: Path) -> BinaryIO | None:
         raise
 
 
+def instance_running(root: Path) -> bool:
+    """Read-only lock probe; missing state means stopped, unreadable state is an error."""
+    try:
+        stream = _probe_instance_lock(_root(root))
+    except ControlError as exc:
+        if isinstance(exc.__cause__, FileNotFoundError):
+            return False
+        raise
+    if stream is None:
+        return True
+    stream.close()
+    return False
+
+
 def wait_stopped(root: Path, expected_instance_id: str, timeout: float = 90.0) -> dict:
     """只读等待已认证 down 对应实例退出，不等待后来启动的新实例。
 
@@ -262,8 +325,11 @@ def wait_stopped(root: Path, expected_instance_id: str, timeout: float = 90.0) -
     异常崩溃没有回执时仅确认启动器退出，不宣称其子进程已清理。
     """
     root = _root(root)
-    if (not isinstance(expected_instance_id, str) or len(expected_instance_id) != 32
-            or any(c not in "0123456789abcdef" for c in expected_instance_id)):
+    if (
+        not isinstance(expected_instance_id, str)
+        or len(expected_instance_id) != 32
+        or any(c not in "0123456789abcdef" for c in expected_instance_id)
+    ):
         raise ControlError("无法确认启动器退出：缺少有效的原实例标识")
     if type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0:
         raise ControlError("等待退出超时必须为正数")
@@ -279,7 +345,7 @@ def wait_stopped(root: Path, expected_instance_id: str, timeout: float = 90.0) -
         if manifest is not None and manifest["instance_id"] != expected_instance_id:
             try:
                 # 新实例认证成功意味着原实例已交出同一项目的实例锁。
-                _handshake(manifest, timeout=max(.01, min(1.0, deadline - time.monotonic())))
+                _handshake(manifest, timeout=max(0.01, min(1.0, deadline - time.monotonic())))
             except ControlError as exc:
                 if not isinstance(exc.__cause__, (OSError, http.client.HTTPException)):
                     raise
@@ -287,8 +353,10 @@ def wait_stopped(root: Path, expected_instance_id: str, timeout: float = 90.0) -
                 return _exit_result(root, expected_instance_id)
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            raise ControlError("等待启动器退出超时；尚未确认原启动器退出及组件清理完成，请检查运行日志")
-        time.sleep(min(.1, remaining))
+            raise ControlError(
+                "等待启动器退出超时；尚未确认原启动器退出及组件清理完成，请检查运行日志"
+            )
+        time.sleep(min(0.1, remaining))
 
 
 class _HeaderReader:
@@ -416,8 +484,12 @@ class _Handler(BaseHTTPRequestHandler):
                     self._send(404, {"ok": False, "error": "不存在的控制接口"})
                     return
                 try:
-                    params = parse_qs(query, keep_blank_values=True, strict_parsing=True,
-                                      max_num_fields=len(TARGETS))
+                    params = parse_qs(
+                        query,
+                        keep_blank_values=True,
+                        strict_parsing=True,
+                        max_num_fields=len(TARGETS),
+                    )
                 except ValueError as exc:
                     raise ControlError("status 查询参数格式不正确") from exc
                 if set(params) - {"target"}:
@@ -485,8 +557,14 @@ class ControlServer:
         self.port = 0
 
     def _identity(self) -> dict:
-        return {"protocol": PROTOCOL_VERSION, "root": str(self.root), "pid": os.getpid(),
-                "created_at": self._created_at, "instance_id": self.instance_id}
+        return {
+            "protocol": PROTOCOL_VERSION,
+            "root": str(self.root),
+            "pid": os.getpid(),
+            "created_at": self._created_at,
+            "instance_id": self.instance_id,
+            "capabilities": ["background-v2", "component-logs", "recovery-journal", "servers"],
+        }
 
     def start(self) -> ControlServer:
         if self._server is not None:
@@ -506,8 +584,12 @@ class ControlServer:
                 os.fsync(stream.fileno())
             os.chmod(temporary, 0o600)
             os.replace(temporary, path)
-            self._thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": .05},
-                                            name="avalon-control", daemon=True)
+            self._thread = threading.Thread(
+                target=server.serve_forever,
+                kwargs={"poll_interval": 0.05},
+                name="avalon-control",
+                daemon=True,
+            )
             self._thread.start()
         except BaseException:
             temporary.unlink(missing_ok=True)
@@ -530,9 +612,14 @@ class ControlServer:
         temporary = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
         message = "" if error is None else (str(error) or "组件清理未完成")
         message = message.replace(self._secret, "[redacted]")[:1000]
-        value = {"protocol": PROTOCOL_VERSION, "root": str(self.root),
-                 "instance_id": self.instance_id, "finished_at": time.time(),
-                 "ok": error is None, "error": message}
+        value = {
+            "protocol": PROTOCOL_VERSION,
+            "root": str(self.root),
+            "instance_id": self.instance_id,
+            "finished_at": time.time(),
+            "ok": error is None,
+            "error": message,
+        }
         try:
             fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
@@ -576,7 +663,9 @@ class ControlServer:
         attempt(lambda: self._write_exit(exit_error))
         attempt(self._remove_manifest)
         if failures:
-            raise ControlError("启动器控制接口收尾失败，无法确认完整清理；请检查运行目录权限及日志") from failures[0]
+            raise ControlError(
+                "启动器控制接口收尾失败，无法确认完整清理；请检查运行目录权限及日志"
+            ) from failures[0]
 
     def __enter__(self) -> ControlServer:
         return self.start()
@@ -585,11 +674,14 @@ class ControlServer:
         self.close(error=None if error is None else str(error) or type(error).__name__)
 
 
-def _exchange(manifest: dict, method: str, path: str, *, timeout: float,
-              body: bytes | None = None) -> dict:
-    headers = {"Host": f"127.0.0.1:{manifest['port']}",
-               "Authorization": "Bearer " + manifest["secret"],
-               "X-Avalon-Instance": manifest["instance_id"]}
+def _exchange(
+    manifest: dict, method: str, path: str, *, timeout: float, body: bytes | None = None
+) -> dict:
+    headers = {
+        "Host": f"127.0.0.1:{manifest['port']}",
+        "Authorization": "Bearer " + manifest["secret"],
+        "X-Avalon-Instance": manifest["instance_id"],
+    }
     connection = http.client.HTTPConnection("127.0.0.1", manifest["port"], timeout=timeout)
     try:
         connection.request(method, path, body, {**headers, "Content-Type": "application/json"})
@@ -610,15 +702,29 @@ def _exchange(manifest: dict, method: str, path: str, *, timeout: float,
             raise ControlError(message.replace(manifest["secret"], "[redacted]"))
         return result
     except (OSError, http.client.HTTPException) as exc:
-        raise ControlError("无法连接本项目启动器，运行记录可能已过期；不会接管或停止其他服务") from exc
+        raise ControlError(
+            "无法连接本项目启动器，运行记录可能已过期；不会接管或停止其他服务"
+        ) from exc
     finally:
         connection.close()
 
 
-def _handshake(manifest: dict, timeout: float) -> None:
+def _handshake(manifest: dict, timeout: float) -> dict:
     identity = _exchange(manifest, "GET", "/v1/handshake", timeout=timeout)
     if any(identity.get(key) != manifest[key] for key in IDENTITY_FIELDS):
         raise ControlError("启动器握手不匹配，运行记录已过期；请重新执行命令")
+    return identity
+
+
+def server_info(root: Path, timeout: float = 5.0) -> dict:
+    """Authenticated capability query without exposing the private manifest secret.
+
+    Wire protocol 1 stays compatible with the previous foreground manager, so
+    the new CLI can still send down instead of stranding its existing processes.
+    """
+    if type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0:
+        raise ControlError("控制请求超时必须为正数")
+    return _handshake(_read_manifest(_root(root)), timeout)
 
 
 def request(root: Path, payload: dict, timeout: float = 5.0) -> dict:
@@ -627,12 +733,24 @@ def request(root: Path, payload: dict, timeout: float = 5.0) -> dict:
     if type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0:
         raise ControlError("控制请求超时必须为正数")
     manifest = _read_manifest(root)
-    _handshake(manifest, timeout)
+    peer = _handshake(manifest, timeout)
+    if "background-v2" not in peer.get("capabilities", []):
+        # Normalization is local to the new CLI. The previous manager still
+        # names the backend 'backend' and must remain targetable for status/stop.
+        payload = {
+            **payload,
+            "targets": [
+                "backend" if target == "servers" else target for target in payload["targets"]
+            ],
+        }
     if payload["action"] == "status":
         query = urlencode([("target", target) for target in payload["targets"]])
-        return _exchange(manifest, "GET", "/v1/status" + ("?" + query if query else ""), timeout=timeout)
-    result = _exchange(manifest, "POST", "/v1/action", timeout=timeout,
-                       body=json.dumps(payload).encode("utf-8"))
+        return _exchange(
+            manifest, "GET", "/v1/status" + ("?" + query if query else ""), timeout=timeout
+        )
+    result = _exchange(
+        manifest, "POST", "/v1/action", timeout=timeout, body=json.dumps(payload).encode("utf-8")
+    )
     if payload["action"] == "down":
         result = {**result, "instance_id": manifest["instance_id"]}
     return result
