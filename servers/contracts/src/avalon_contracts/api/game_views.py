@@ -133,6 +133,11 @@ class CombatTurn(View):
     monster_hp: int
     parts: list[tuple[str, int]]
     notes: list[str]
+    hits: list[int] = []  # 多段攻击每一段的伤害
+    extras: list[tuple[str, str, int]] = []  # 追加伤害：(效果名, 种类, 数值)
+    true_damage: int = 0  # 这次攻击里真实伤害的部分
+    chases: list[tuple[str, list[int]]] = []  # 追击：(效果名, 每段伤害)
+    effects: list[tuple[str, str]] = []  # 这次出手里生效的效果：(哪一方, 效果名)
 
 
 class CombatNote(View):
@@ -158,6 +163,7 @@ class CombatResult(View):
     carry: dict[str, Any]
     triggered: dict[str, int]
     notes_timeline: list[CombatNote] = []
+    start_effects: list[tuple[str, str]] = []  # 战斗开始时生效的效果：(哪一方, 效果名)
 
 
 class DungeonRun(View):

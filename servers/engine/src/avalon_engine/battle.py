@@ -219,6 +219,12 @@ class Turn:
     monster_hp: int = 0
     parts: list[tuple[str, int]] = field(default_factory=list)  # 效果追加的伤害：(名称, 数值)
     notes: list[str] = field(default_factory=list)
+    # 以下只用于战报显示，不参与计算
+    hits: list[int] = field(default_factory=list)  # 多段攻击每一段的伤害（被闪避的段为 0）
+    extras: list[tuple[str, str, int]] = field(default_factory=list)  # 追加伤害：(效果名, 种类, 数值)
+    true_damage: int = 0  # 这次攻击里真实伤害的部分
+    chases: list[tuple[str, list[int]]] = field(default_factory=list)  # 追击：(效果名, 每段伤害)
+    effects: list[tuple[str, str]] = field(default_factory=list)  # 生效的效果：(哪一方, 效果名)
 
 
 @dataclass
@@ -252,6 +258,7 @@ class BattleResult:
         default_factory=dict
     )  # 战斗结束时怪物身上的层数（沉沦印记结算奖励用）
     notes_timeline: list[BattleNote] = field(default_factory=list)
+    start_effects: list[tuple[str, str]] = field(default_factory=list)  # 开场生效：(哪一方, 效果名)
 
 
 # ---------------------------------------------------------------- 战斗中的参战方
@@ -520,6 +527,10 @@ class _Hit:
     true_part: int = 0  # 结算后的伤害里真实伤害的部分（提升伤害时不算这部分）
     precision_crit_dmg: int = 0  # 精准武器这次额外的暴击伤害%（追击要还原暴击前的伤害）
     source: str = ""  # 换掉普通攻击的效果 id
+    # 以下只用于战报显示，不参与计算
+    seg_hits: list[int] = field(default_factory=list)
+    extras: list[tuple[str, str, int]] = field(default_factory=list)
+    chases: list[tuple[str, list[int]]] = field(default_factory=list)
 
     def env(self) -> "_HitView":
         return _HitView(self)
@@ -563,6 +574,15 @@ class _HitView(Mapping):
         return len(self._KEYS)
 
 
+def _copy_breakdown(turn: Turn, hit: _Hit) -> None:
+    """战报用：把这次攻击的分项（多段、追加、真实伤害、追击）抄进出手记录。"""
+    if hit.multi and len(hit.seg_hits) > 1:
+        turn.hits = list(hit.seg_hits)
+    turn.extras = list(hit.extras)
+    turn.true_damage = int(hit.true_part)
+    turn.chases = [(label, list(values)) for label, values in hit.chases]
+
+
 class Battle:
     def __init__(
         self,
@@ -589,6 +609,8 @@ class Battle:
         self.notes_timeline: list[BattleNote] = []
         self.triggered: dict[str, int] = {}
         self.pending: dict[str, list[tuple[str, int]]] = {PLAYER: [], MONSTER: []}
+        self.pending_effects: dict[str, list[tuple[str, str]]] = {PLAYER: [], MONSTER: []}
+        self.start_effects: list[tuple[str, str]] = []
         self.current_turn: Turn | None = None
         self.player = Fighter(self, player, hp)
         self.monster = Fighter(self, monster, None)
@@ -693,6 +715,7 @@ class Battle:
                 owner.cooldowns[trigger.key] = trigger.cooldown
             name = effect.name
             self.triggered[name] = self.triggered.get(name, 0) + 1
+            self._note_effect(owner.side, name)
             self.run_actions(owner, effect, trigger.actions, env, ev)
         return ev
 
@@ -819,6 +842,7 @@ class Battle:
         fallback = self.rules.setting("default_crit_dmg", 150)
         hit: _Hit | None = env.get("_hit")
         total = count = 0
+        values: list[int] = []
         pending = 1
         while pending > 0 and count < 1000:
             pending -= 1
@@ -850,11 +874,13 @@ class Battle:
                 },
             )
             total += seg["damage"]
+            values.append(int(seg["damage"]))
         last["count"] = count
         if total <= 0:
             return
         if hit is not None:  # 并进这次攻击一起结算
             hit.damage += total
+            hit.chases.append((str(action.args.get("label") or effect.name), values))
         else:
             self.deal(owner.foe, total, str(action.args.get("label") or effect.name), owner)
 
@@ -882,13 +908,20 @@ class Battle:
         value = self._value(action, "value", env)
         part = action.args["part"]
         if part == "true":
-            hit.true_raw += max(0, int(value))
+            amount = max(0, int(value))
+            hit.true_raw += amount
         elif part == "physical":
-            amount = self.physical(owner, owner.foe, value, pen=hit.pen, pen_pct=hit.pen_pct)
-            hit.extra += self._scale_monster(owner, owner.foe, amount)
+            amount = self._scale_monster(
+                owner,
+                owner.foe,
+                self.physical(owner, owner.foe, value, pen=hit.pen, pen_pct=hit.pen_pct),
+            )
+            hit.extra += amount
         else:
-            amount = self.magic(owner, owner.foe, value)
-            hit.extra += self._scale_monster(owner, owner.foe, amount)
+            amount = self._scale_monster(owner, owner.foe, self.magic(owner, owner.foe, value))
+            hit.extra += amount
+        if amount > 0:
+            hit.extras.append((str(action.args.get("label") or effect.name), part, int(amount)))
 
     def _act_heal(self, owner, effect, action, env, ev, last) -> None:
         target = self._target(owner, action, "self")
@@ -977,6 +1010,18 @@ class Battle:
         self.touch()
 
     _act_carry = _act_flag
+
+    def _note_effect(self, side: str, name: str) -> None:
+        """战报用：记下哪一方的哪个效果生效了。出手中并进这次出手；开场记到开场；其余等下一次出手。"""
+        entry = (side, name)
+        if self.current_turn is not None:
+            bucket = self.current_turn.effects
+        elif self.round_no == 0:
+            bucket = self.start_effects
+        else:
+            bucket = self.pending_effects[side]
+        if entry not in bucket:
+            bucket.append(entry)
 
     def _record_note(self, owner: Fighter, text: str, ev: _Event) -> None:
         if self.current_turn is not None:
@@ -1316,6 +1361,7 @@ class Battle:
                 )
                 dealt = seg["damage"]
             hit.damage += dealt
+            hit.seg_hits.append(dealt)
         hit.dodged = all_dodged
         if all_dodged:
             hit.damage = 0
@@ -1397,6 +1443,8 @@ class Battle:
         turn.parts.extend(self.pending[att.side])
         turn.total += sum(v for _, v in self.pending[att.side])
         self.pending[att.side] = []
+        turn.effects.extend(self.pending_effects[att.side])
+        self.pending_effects[att.side] = []
         self.current_turn = turn
         self.fire("before_action", [att])
         if dfn.dead:
@@ -1434,6 +1482,7 @@ class Battle:
             hit.dodged,
             hit.absorbed,
         )
+        _copy_breakdown(turn, hit)
         turn.total += hit.damage
         extra = {"hit": hit.env()}
         self.deal(dfn, hit.damage)
@@ -1493,6 +1542,7 @@ class Battle:
             hit.dodged,
             hit.damage,
         )
+        _copy_breakdown(turn, hit)
         turn.player_hp, turn.monster_hp = self.player.hp_now, self.monster.hp_now
         self.turns.append(turn)
         self.current_turn = None
@@ -1501,7 +1551,13 @@ class Battle:
         """回合开始时效果造成的伤害：击杀了就单独记一行战报，否则并到这一方下次出手的战报里。"""
         for side, fighter in ((PLAYER, self.player), (MONSTER, self.monster)):
             if self.pending[side] and fighter.foe.dead:
-                turn = Turn(self.round_no, side, parts=list(self.pending[side]))
+                turn = Turn(
+                    self.round_no,
+                    side,
+                    parts=list(self.pending[side]),
+                    effects=list(self.pending_effects[side]),
+                )
+                self.pending_effects[side] = []
                 turn.total = sum(v for _, v in turn.parts)
                 turn.player_hp, turn.monster_hp = self.player.hp_now, self.monster.hp_now
                 self.turns.append(turn)
@@ -1575,6 +1631,7 @@ class Battle:
             triggered=dict(self.triggered),
             foe_stacks={k: int(v) for k, v in self.monster.stacks.items() if v},
             notes_timeline=self.notes_timeline,
+            start_effects=list(self.start_effects),
         )
 
 
