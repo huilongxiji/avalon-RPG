@@ -69,7 +69,7 @@ class Permission:
 
 
 class OpenIdHelper:
-    """通过 goqbot get_openid 反查用户 openid。"""
+    """通过适配端提供的 get_openid 扩展接口反查用户 openid。"""
 
     @staticmethod
     async def from_user_id(bot: "Bot", user_id: int) -> str | None:

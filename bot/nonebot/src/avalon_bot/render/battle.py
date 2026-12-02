@@ -48,6 +48,21 @@ def _fights(data: dict):
             yield '世界BOSS', '世界BOSS', data['battle'], []
 
 
+EXTRA_KINDS = {'physical': '物理', 'magic': '法术'}
+
+
+def _effect_lines(effects, side: str, foe: str, shown: str = '') -> list[str]:
+    """这次出手里生效的效果：自己的写"生效"，对方的写"对方名生效"。
+    已经用名字出现在本次战报里的（效果自带说明、追加伤害、追击）不再重复。"""
+    effects = [(owner, name) for owner, name in effects if name not in shown]
+    own = [name for owner, name in effects if owner == side]
+    other = [name for owner, name in effects if owner != side]
+    lines = [f'生效：{"、".join(own)}'] if own else []
+    if other:
+        lines.append(f'{foe}生效：{"、".join(other)}')
+    return lines
+
+
 def _turn_lines(name: str, battle: dict, turn: dict) -> list[str]:
     player = turn['side'] == 'player'
     actor, target = ('你', name) if player else (name, '你')
@@ -55,27 +70,58 @@ def _turn_lines(name: str, battle: dict, turn: dict) -> list[str]:
     hp = f'{target}HP {_hp(turn.get(remain, 0), battle.get(maximum))}'
     parts = turn.get('parts', [])
     damage = turn.get('damage', max(0, turn.get('total', 0) - sum(value for _, value in parts)))
+    true = int(turn.get('true_damage') or 0)
+    chases = turn.get('chases') or []
+    chase_total = sum(sum(values) for _, values in chases)
+    hits = turn.get('hits') or []
     shield = f'（护盾吸收 {turn["absorbed"]}）' if turn.get('absorbed') else ''
+    # 括号里的附加说明：追加的物理/法术伤害、被闪避的段数（和旧版一样，数值已含在主伤害里）
+    merged: dict[tuple[str, str], int] = {}
+    for label, kind, value in turn.get('extras') or []:
+        if kind in EXTRA_KINDS:          # 同一个效果的同种追加伤害合计显示（真实伤害另写在 +N真伤 里）
+            merged[(label, kind)] = merged.get((label, kind), 0) + int(value)
+    notes = [f'{label} +{value}{EXTRA_KINDS[kind]}' for (label, kind), value in merged.items()]
+    if len(hits) > 1 and any(h <= 0 for h in hits):
+        notes.append(f'闪避{sum(1 for h in hits if h <= 0)}段')
+    note = f'（{"，".join(notes)}）' if notes else ''
+    true_text = f' +{true}真伤' if true else ''
     lines = []
     only_effect = damage == 0 and parts and not turn.get('dodged') and not turn.get('absorbed') and not turn.get('crit')
-    if turn.get('dodged'):
+    if turn.get('dodged') and not true:
         lines.append(f'{target} 闪避 → {hp}')
     elif not only_effect:
         kind = '暴击伤害' if turn.get('crit') else '伤害'
-        lines.append(f'{actor}造成 {damage} {kind}{shield}→ {hp}')
+        if len(hits) > 1:
+            shown = '+'.join(str(h) for h in hits if h > 0) or '0'
+        else:
+            shown = str(max(0, damage - true - chase_total))
+        if shown == '0' and true:
+            lines.append(f'{actor}造成 {true}真伤{note}{shield}→ {hp}')
+        else:
+            lines.append(f'{actor}造成 {shown} {kind}{note}{shield}{true_text}→ {hp}')
+    lines.extend(f'{label}追击{len(values)}段：{"、".join(str(v) for v in values)}' for label, values in chases)
     # total 已含主攻击及效果伤害，不能再把 total 当成主攻击展示一遍。
     lines.extend(f'{label}：{value} 伤害' for label, value in parts)
     if only_effect:
         lines[-1] += f' → {hp}'
     lines.extend(turn.get('notes', []))
+    lines.extend(_effect_lines(turn.get('effects') or [], turn['side'], target, '\n'.join(lines)))
     return lines
 
 
 def _blocks(name: str, battle: dict, tail: list[str]) -> list[tuple[str, list[str]]]:
     """连续同回合出手放一起；不能按双方配对，否则连击/回合效果会丢失。"""
     blocks = []
-    if battle.get('notes'):
-        blocks.append(('', list(battle['notes'])))
+    opening = []
+    start = battle.get('start_effects') or []
+    if start:
+        own = [n for side, n in start if side == 'player']
+        foe = [n for side, n in start if side != 'player']
+        opening.append('开场生效：' + '；'.join(
+            [*(['你 ' + '、'.join(own)] if own else []), *([f'{name} ' + '、'.join(foe)] if foe else [])]))
+    opening.extend(battle.get('notes') or [])
+    if opening:
+        blocks.append(('', opening))
     turns = battle.get('turns', [])
     before, action_notes = defaultdict(list), defaultdict(list)
     for note in battle.get('notes_timeline', []):

@@ -1,7 +1,7 @@
-"""健康检查：给编排程序用。
+"""NoneBot 健康检查及独立的 OneBot 连接诊断。
 
-- /health          bot 前端本身是否在运行
-- /health/onebot   goqbot 是否已经连上（没连上返回 503）
+- /health          bot 前端本身是否在运行，供编排检查
+- /health/onebot   OneBot 客户端是否已经连上（没连上返回 503），供手动诊断
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from ...api_client import close
 
 __plugin_meta__ = PluginMetadata(
     name="健康检查",
-    description="向编排程序报告 bot 前端和 goqbot 的连接状态",
+    description="报告 NoneBot 运行状态，并提供独立的 OneBot 连接诊断",
     usage="无指令",
     type="application",
 )

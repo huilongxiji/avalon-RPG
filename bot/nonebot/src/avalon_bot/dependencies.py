@@ -29,7 +29,7 @@ async def get_caller(bot: Bot, event: MessageEvent, matcher: Matcher) -> Caller:
     try:
         openid = event_openid(event)
     except RuntimeError:
-        await matcher.finish('消息缺少玩家身份，请检查 goqbot 连接')
+        await matcher.finish('消息缺少玩家身份，请检查 OneBot 适配端的事件数据')
     event_id = f'{event.self_id}:{event.get_session_id()}:{event.message_id}'
     group = getattr(event, 'group_id', None)
     return Caller(openid, await SUPERUSER(bot, event), hashlib.sha256(event_id.encode()).hexdigest(),

@@ -1,4 +1,4 @@
-"""互动事件字段读取（goqbot 附加字段）。"""
+"""互动事件字段读取（适配端附加字段）。"""
 
 from __future__ import annotations
 
