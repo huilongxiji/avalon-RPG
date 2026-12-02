@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import DraftBar from '@/components/DraftBar.vue'
 import { request } from '@/api/client'
 import { showError } from '@/api/edit'
 import { useRulesStore } from '@/stores/rules'
@@ -94,7 +93,7 @@ function readField(field: FieldSpec): number {
 async function load() {
   loading.value = true
   try {
-    settings.value = await request<Setting[]>(`/api/v1/rules/catalog/settings?draft=${rules.useDraft}`)
+    settings.value = await request<Setting[]>('/api/v1/rules/catalog/settings')
     for (const field of fields) {
       form[field.id] = readField(field)
     }
@@ -126,8 +125,8 @@ async function saveTab(tab: 'boss' | 'combat' | 'year') {
         row.value = field.precision === 0 ? Math.round(val) : val
       }
     }
-    await request('/api/v1/rules/draft/settings', { method: 'PUT', body: JSON.stringify(changed) })
-    ElMessage.success('设定已保存到草稿，激活草稿后立即对全服和桌面模拟器生效')
+    await request('/api/v1/rules/settings', { method: 'PUT', body: JSON.stringify(changed) })
+    ElMessage.success('设定已保存并立即对全服和桌面模拟器生效')
     await rules.changed()
   } catch (e) {
     await showError(e, '没有保存')
@@ -140,15 +139,14 @@ onMounted(async () => {
   await rules.refresh()
   await load()
 })
-watch(() => [rules.useDraft, rules.revision], load)
+watch(() => rules.revision, load)
 </script>
 
 <template>
   <div class="settings-page">
-    <DraftBar />
     <div class="intro">
-      <h2>世界 BOSS 与全局设定</h2>
-      <p>管理世界 BOSS 生命/攻击/每回合成长与奖励规则、战斗全局参数、角色升级与装备强化淬炼上限，以及赞助年卡配置。修改先写入草稿，点击顶部「激活」后立即生效。</p>
+      <h2>全局规则与世界 BOSS</h2>
+      <p>管理世界 BOSS 生命/攻击/每回合成长与奖励规则、战斗全局参数、角色升级与装备强化淬炼上限，以及赞助年卡配置。点击保存后自动完成引擎校验并立即生效。</p>
     </div>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <el-skeleton v-else-if="loading" :rows="10" animated />
@@ -182,14 +180,14 @@ watch(() => [rules.useDraft, rules.revision], load)
           世界 BOSS 防御与法抗固定为 0、必定先手且免疫标记为“世界 BOSS 免疫”的负面层数；每回合攻击按公式 <code>world_boss_atk</code> 递增。桌面模拟器重新载入云端规则后会同步使用此处的默认数值。
         </p>
         <p v-else-if="activeTab === 'combat'" class="hint">
-          强化单级倍率与成功率可在「进阶规则与配方 → 计算公式」中调整（<code>enhance_stat_mult</code>、<code>enhance_success</code>）。
+          强化单级倍率与成功率可在「公式与机制库 → 伤害与系统公式」中直接调整（<code>enhance_stat_mult</code>、<code>enhance_success</code>）。
         </p>
         <p v-else class="hint">
           普通体力受体力上限限制。装备掉率加成不含宝石、材料和道具；降低的普通怪权重分配给精英和 BOSS。
         </p>
         <div class="save-bar">
           <el-button type="primary" :loading="saving" :disabled="!rules.canEdit || !!error" @click="saveTab(activeTab)">
-            保存当前页设定到草稿
+            立即保存并生效
           </el-button>
           <span v-if="!rules.canEdit" class="hint">{{ rules.whyNot }}</span>
         </div>
@@ -200,7 +198,7 @@ watch(() => [rules.useDraft, rules.revision], load)
 
 <style scoped>
 .settings-page { max-width: 1280px; margin: auto; }
-.intro { margin: 20px 0 12px; }
+.intro { margin: 4px 0 12px; }
 h2 { margin: 0 0 8px; }
 p { line-height: 1.7; margin: 0; color: var(--el-text-color-regular); font-size: 14px; }
 .groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 8px; }

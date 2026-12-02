@@ -1,13 +1,16 @@
 <script setup lang="ts">
-// 装备与套装：按主套装分组的卡片，左侧筛选；点卡片打开详情（地址 /items/编号，可以单独打开、发给别人）
-// 顶部草稿条：有草稿时默认看草稿，改过的装备卡片上有标记；在本机打开时可以新建、修改装备
+// 装备与效果工坊：按主套装分组浏览，支持一键新建装备、新建套装、新建伤害公式及就地编辑套装档位。
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import DraftBar from '@/components/DraftBar.vue'
+import { ElMessage } from 'element-plus'
 import ItemCard from './ItemCard.vue'
 import ItemDetailDrawer from './ItemDetailDrawer.vue'
 import ItemEditDialog from './ItemEditDialog.vue'
+import FormulaEditDialog from '@/views/formulas/FormulaEditDialog.vue'
+import RuleDialog from '@/views/rules/RuleDialog.vue'
 import { fetchItems, type ItemDetail, type ItemGroup, type ItemListResponse } from '@/api/catalog'
+import { showError } from '@/api/edit'
+import { fetchRecords, type RuleDocument, type RuleRecord } from '@/api/rulesManage'
 import { useRulesStore } from '@/stores/rules'
 
 const route = useRoute()
@@ -21,17 +24,21 @@ const filters = reactive({
   slots: [] as string[],
   damage: [] as string[],
   sets: [] as string[],
-  marks: [] as string[],
+  features: [] as string[],
 })
 const rules = useRulesStore()
 const creating = ref(false)
+const formulaCreating = ref(false)
+const setDialogOpen = ref(false)
+const setRecord = ref<RuleRecord | null>(null)
+const setInitial = ref<RuleDocument | null>(null)
 const collapsed = reactive(new Set<string>())
 
-const UNGROUPED = '未归入套装'
+const UNGROUPED = '散件装备（未归入套装）'
 
 async function load() {
   try {
-    data.value = await fetchItems(rules.useDraft)
+    data.value = await fetchItems()
     error.value = ''
   } catch (e) {
     error.value = (e as Error).message
@@ -44,7 +51,7 @@ onMounted(async () => {
   await rules.refresh()
   await load()
 })
-watch(() => [rules.useDraft, rules.revision], load)
+watch(() => rules.revision, load)
 
 async function onChanged() {
   await rules.changed()
@@ -53,6 +60,32 @@ async function onChanged() {
 async function onCreated(d: ItemDetail) {
   await rules.changed()
   router.push(`/items/${d.item.id}`)
+}
+
+function onCreatedCopy(newId: number) {
+  router.push(`/items/${newId}`)
+}
+
+function openCreateSet() {
+  setRecord.value = null
+  setInitial.value = { name: '', tiers: [{ pieces: 2, effects: [] }, { pieces: 4, effects: [] }] }
+  setDialogOpen.value = true
+}
+
+async function openEditSet(setName: string) {
+  try {
+    const list = await fetchRecords('sets')
+    const found = list.records.find((r) => r.key === setName)
+    if (!found) {
+      ElMessage.warning(`未找到套装 ${setName}`)
+      return
+    }
+    setRecord.value = found
+    setInitial.value = null
+    setDialogOpen.value = true
+  } catch (e) {
+    await showError(e, '读取套装失败')
+  }
 }
 
 const allItems = computed(() => data.value?.groups.flatMap((g) => g.items) ?? [])
@@ -73,7 +106,6 @@ const visibleGroups = computed(() => {
   for (const group of data.value?.groups ?? []) {
     let g = group
     if (filters.sets.length && !(g.set && filters.sets.includes(g.set.name))) {
-      // 选了套装时：这个分组里属于所选套装（主或副）的装备也要显示
       const items = g.items.filter((i) => i.sets.some((s) => filters.sets.includes(s.name)))
       if (!items.length) continue
       g = { ...g, items }
@@ -81,9 +113,10 @@ const visibleGroups = computed(() => {
     const items = g.items.filter((i) => {
       if (filters.slots.length && !filters.slots.includes(i.slot)) return false
       if (filters.damage.length && !(i.damage_type && filters.damage.includes(i.damage_type))) return false
-      if (filters.marks.length) {
-        const marks = [i.changed && 'changed', i.added && 'added']
-        if (!filters.marks.some((m) => marks.includes(m))) return false
+      if (filters.features.length) {
+        if (filters.features.includes('has_effect') && !i.effect_brief) return false
+        if (filters.features.includes('has_set') && !i.sets.length) return false
+        if (filters.features.includes('solo') && i.sets.length > 0) return false
       }
       if (!text) return true
       return (
@@ -100,7 +133,6 @@ const visibleGroups = computed(() => {
 const shownCount = computed(() => visibleGroups.value.reduce((n, g) => n + g.items.length, 0))
 
 const selectedId = computed(() => {
-  // 没有编号时参数是空字符串；装备编号可以是 0，所以不能用"是否为假"来判断
   const raw = route.params.id
   const text = Array.isArray(raw) ? raw[0] : raw
   if (text === undefined || text === '') return null
@@ -127,10 +159,7 @@ function setAll(open: boolean) {
 async function jumpToSet(name: string) {
   collapsed.delete(name)
   if (!visibleGroups.value.some((g) => groupName(g) === name)) {
-    filters.text = ''
-    filters.slots = []
-    filters.damage = []
-    filters.sets = []
+    resetFilters()
   }
   await nextTick()
   document.getElementById(`set-${name}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -141,17 +170,16 @@ function resetFilters() {
   filters.slots = []
   filters.damage = []
   filters.sets = []
-  filters.marks = []
+  filters.features = []
 }
 </script>
 
 <template>
-  <DraftBar />
   <div class="page">
     <aside class="filters">
-      <el-input v-model="filters.text" placeholder="搜索：名称、编号、效果、套装" clearable />
+      <el-input v-model="filters.text" placeholder="搜索：装备名、编号、效果或套装" clearable />
       <div class="block">
-        <div class="label">部位</div>
+        <div class="label">穿戴部位</div>
         <el-checkbox-group v-model="filters.slots">
           <el-checkbox v-for="[key, label] in slotOptions" :key="key" :value="key">{{ label }}</el-checkbox>
         </el-checkbox-group>
@@ -165,22 +193,23 @@ function resetFilters() {
         </el-checkbox-group>
       </div>
       <div class="block">
-        <div class="label">套装（可多选）</div>
+        <div class="label">套装筛选（可多选）</div>
         <el-select v-model="filters.sets" multiple filterable collapse-tags placeholder="全部套装" class="full">
           <el-option v-for="s in setOptions" :key="s" :label="s" :value="s" />
         </el-select>
       </div>
       <div class="block">
-        <div class="label">标记</div>
-        <el-checkbox-group v-model="filters.marks">
-          <el-checkbox value="changed">草稿里改过</el-checkbox>
-          <el-checkbox value="added">草稿里新建</el-checkbox>
+        <div class="label">机制特征</div>
+        <el-checkbox-group v-model="filters.features">
+          <el-checkbox value="has_effect">含特殊效果描述</el-checkbox>
+          <el-checkbox value="has_set">归属套装</el-checkbox>
+          <el-checkbox value="solo">独立散件</el-checkbox>
         </el-checkbox-group>
       </div>
-      <el-button class="full" @click="resetFilters">清除筛选</el-button>
+      <el-button class="full" @click="resetFilters">重置筛选</el-button>
       <div class="summary">
-        <div>显示的是：{{ rules.useDraft ? '草稿' : '生效版本' }} {{ data?.version_id ?? '—' }}</div>
-        <div>显示 {{ shownCount }} / {{ data?.total ?? 0 }} 件</div>
+        <div>当前生效版本：v{{ data?.version_id ?? '—' }}</div>
+        <div>共匹配 {{ shownCount }} / {{ data?.total ?? 0 }} 件装备</div>
       </div>
     </aside>
 
@@ -193,24 +222,41 @@ function resetFilters() {
           <el-button size="small" @click="setAll(false)">全部折叠</el-button>
           <span class="spacer" />
           <el-tooltip :disabled="rules.canEdit" :content="rules.whyNot" placement="bottom">
-            <span>
+            <span class="bar-actions">
+              <el-button size="small" plain :disabled="!rules.canEdit" @click="formulaCreating = true">
+                + 新建伤害公式
+              </el-button>
+              <el-button size="small" plain :disabled="!rules.canEdit" @click="openCreateSet">
+                + 新建套装
+              </el-button>
               <el-button size="small" type="primary" :disabled="!rules.canEdit" @click="creating = true">
                 + 新建装备
               </el-button>
             </span>
           </el-tooltip>
         </div>
-        <el-empty v-if="!visibleGroups.length" description="没有符合条件的装备" />
+
+        <el-empty v-if="!visibleGroups.length" description="没有符合筛选条件的装备" />
+
         <section v-for="g in visibleGroups" :id="`set-${groupName(g)}`" :key="groupName(g)" class="group">
           <header class="group-head" @click="toggle(groupName(g))">
-            <el-icon class="arrow" :class="{ open: !collapsed.has(groupName(g)) }">▶</el-icon>
+            <span class="arrow" :class="{ open: !collapsed.has(groupName(g)) }">▶</span>
             <span class="group-name">{{ groupName(g) }}</span>
             <span class="count">· {{ g.items.length }} 件装备</span>
+            <el-button
+              v-if="g.set && rules.canEdit"
+              size="small"
+              link
+              type="primary"
+              @click.stop="openEditSet(g.set.name)"
+            >
+              编辑套装档位
+            </el-button>
           </header>
           <div v-if="g.set" class="tiers">
             <div v-for="t in g.set.tiers" :key="t.pieces" class="tier">
               <span class="pieces">{{ t.pieces }} 件：</span>
-              <span>{{ t.effects.map((e) => e.desc).join('；') }}</span>
+              <span>{{ t.effects.map((e) => e.desc || e.name).join('；') }}</span>
             </div>
           </div>
           <div v-show="!collapsed.has(groupName(g))" class="grid">
@@ -220,15 +266,28 @@ function resetFilters() {
       </template>
     </main>
 
-    <ItemDetailDrawer :item-id="selectedId" @close="closeItem" @changed="onChanged" />
+    <ItemDetailDrawer
+      :item-id="selectedId"
+      @close="closeItem"
+      @changed="onChanged"
+      @created-copy="onCreatedCopy"
+    />
     <ItemEditDialog v-model="creating" :item="null" @saved="onCreated" />
+    <FormulaEditDialog v-model="formulaCreating" :formula="null" @saved="onChanged" />
+    <RuleDialog
+      v-model="setDialogOpen"
+      category="sets"
+      :record="setRecord"
+      :initial-data="setInitial"
+      @saved="onChanged"
+    />
   </div>
 </template>
 
 <style scoped>
 .page {
   display: flex;
-  gap: 16px;
+  gap: 18px;
   align-items: flex-start;
 }
 .filters {
@@ -242,6 +301,7 @@ function resetFilters() {
 }
 .block .label {
   font-size: 13px;
+  font-weight: 600;
   color: var(--el-text-color-secondary);
   margin-bottom: 4px;
 }
@@ -259,26 +319,33 @@ function resetFilters() {
 }
 .bar {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
+}
+.bar-actions {
+  display: inline-flex;
+  gap: 8px;
 }
 .spacer {
   flex: 1;
 }
 .group {
-  margin-bottom: 18px;
+  margin-bottom: 20px;
   scroll-margin-top: 8px;
 }
 .group-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   cursor: pointer;
   padding: 6px 0;
   user-select: none;
 }
 .arrow {
   font-size: 11px;
+  display: inline-block;
   transition: transform 0.15s;
 }
 .arrow.open {
@@ -290,6 +357,7 @@ function resetFilters() {
 }
 .count {
   color: var(--el-text-color-secondary);
+  font-size: 13px;
 }
 .tiers {
   font-size: 13px;
@@ -304,5 +372,14 @@ function resetFilters() {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
   gap: 12px;
+}
+@media (max-width: 760px) {
+  .page {
+    flex-direction: column;
+  }
+  .filters {
+    width: 100%;
+    position: static;
+  }
 }
 </style>

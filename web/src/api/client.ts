@@ -14,10 +14,12 @@ export interface ApiResponse<T> {
 export class RequestError extends Error {
   code: string
   detail: Record<string, unknown>
-  constructor(code: string, message: string, detail: Record<string, unknown> = {}) {
+  status: number
+  constructor(code: string, message: string, detail: Record<string, unknown> = {}, status = 0) {
     super(message)
     this.code = code
     this.detail = detail
+    this.status = status
   }
 
   /** 规则校验返回的全部问题（中文） */
@@ -178,13 +180,18 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   try {
     body = (await resp.json()) as ApiResponse<T>
   } catch {
-    throw new RequestError('internal', `后端返回了无法识别的内容（状态码 ${resp.status}）`)
+    throw new RequestError('internal', `后端返回了无法识别的内容（状态码 ${resp.status}）`, {}, resp.status)
   }
   if (!body.ok) {
     if (resp.status === 401 && !['/api/v1/auth/login', '/api/v1/auth/me'].includes(path)) {
       window.dispatchEvent(new Event('avalon:unauthorized'))
     }
-    throw new RequestError(body.error?.code ?? 'internal', body.error?.message ?? '请求失败', body.error?.detail ?? {})
+    throw new RequestError(
+      body.error?.code ?? (resp.status === 404 ? 'route_not_found' : 'internal'),
+      body.error?.message ?? `请求失败（HTTP ${resp.status}）`,
+      body.error?.detail ?? {},
+      resp.status,
+    )
   }
   return body.data as T
 }

@@ -5,26 +5,44 @@ const emit = defineEmits<{ select: [] }>()
 
 <template>
   <el-menu class="navigation-menu" router :default-active="activeMenu" @select="emit('select')">
+    <div class="nav-group-label">概览监控</div>
     <el-menu-item index="/dashboard">运行概览</el-menu-item>
-    <el-menu-item index="/items">装备与套装</el-menu-item>
-    <el-menu-item index="/dungeons">副本管理</el-menu-item>
-    <el-menu-item index="/monsters">怪物与 BOSS</el-menu-item>
-    <el-menu-item index="/drops">掉落管理</el-menu-item>
-    <el-menu-item index="/settings">世界 BOSS 与设定</el-menu-item>
-    <el-sub-menu index="rules">
-      <template #title>进阶规则与配方</template>
-      <el-menu-item index="/sets">套装档位</el-menu-item>
-      <el-menu-item index="/effects">效果逻辑</el-menu-item>
-      <el-menu-item index="/stacks">层数定义</el-menu-item>
-      <el-menu-item index="/formulas">计算公式</el-menu-item>
-      <el-menu-item index="/props">道具管理</el-menu-item>
-      <el-menu-item index="/recipes">装备配方</el-menu-item>
-      <el-menu-item index="/prop-recipes">道具配方</el-menu-item>
-    </el-sub-menu>
-    <el-menu-item v-if="canManageUsers" index="/users">网站用户</el-menu-item>
+
+    <div class="nav-group-label">核心内容工作台</div>
+    <el-menu-item index="/items">装备与效果工坊</el-menu-item>
+    <el-menu-item index="/dungeons">副本与怪物编排</el-menu-item>
+
+    <div class="nav-group-label">规则积木库</div>
+    <el-menu-item index="/formulas">公式与机制库</el-menu-item>
+    <el-menu-item index="/props">道具与合成配方</el-menu-item>
+
+    <div class="nav-group-label">全局设置与权限</div>
+    <el-menu-item index="/settings">全局规则与世界 BOSS</el-menu-item>
+    <el-menu-item v-if="canManageUsers" index="/users">网站账号管理</el-menu-item>
   </el-menu>
 </template>
 
 <style scoped>
-.navigation-menu { border-right: 0; }
+.navigation-menu {
+  border-right: 0;
+  padding-bottom: 16px;
+}
+.nav-group-label {
+  padding: 14px 20px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: var(--el-text-color-secondary);
+  user-select: none;
+}
+.navigation-menu :deep(.el-menu-item) {
+  height: 42px;
+  line-height: 42px;
+  margin: 2px 8px;
+  border-radius: 6px;
+}
+.navigation-menu :deep(.el-menu-item.is-active) {
+  background: var(--el-color-primary-light-9);
+  font-weight: 600;
+}
 </style>

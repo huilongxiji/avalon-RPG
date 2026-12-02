@@ -5,42 +5,66 @@ import { useAuthStore } from '@/stores/auth'
 const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/login', component: () => import('@/views/auth/LoginView.vue'), meta: { title: '登录', public: true } },
+    {
+      path: '/login',
+      component: () => import('@/views/auth/LoginView.vue'),
+      meta: { title: '登录', public: true },
+    },
     {
       path: '/',
       component: MainLayout,
       children: [
-        { path: 'effects', component: () => import('@/views/rules/RulesManageView.vue'), props: { category: 'effects' }, meta: { title: '效果管理' } },
-        { path: 'sets', component: () => import('@/views/rules/RulesManageView.vue'), props: { category: 'sets' }, meta: { title: '套装管理' } },
-        { path: 'monsters', component: () => import('@/views/rules/RulesManageView.vue'), props: { category: 'monsters' }, meta: { title: '怪物与 BOSS 管理' } },
-        { path: 'dungeons', component: () => import('@/views/rules/RulesManageView.vue'), props: { category: 'dungeons' }, meta: { title: '副本管理' } },
-        { path: 'drops', component: () => import('@/views/rules/RulesManageView.vue'), props: { category: 'drops' }, meta: { title: '掉落管理' } },
-        { path: 'props', component: () => import('@/views/rules/RulesManageView.vue'), props: { category: 'props' }, meta: { title: '道具管理' } },
-        { path: 'recipes', component: () => import('@/views/rules/RulesManageView.vue'), props: { category: 'recipes' }, meta: { title: '装备配方' } },
-        { path: 'prop-recipes', component: () => import('@/views/rules/RulesManageView.vue'), props: { category: 'prop_recipes' }, meta: { title: '道具配方' } },
-        { path: 'stacks', component: () => import('@/views/rules/RulesManageView.vue'), props: { category: 'stacks' }, meta: { title: '层数管理' } },
-        { path: 'users', component: () => import('@/views/users/UsersView.vue'), meta: { title: '网站用户', superOnly: true } },
-        { path: 'stats', redirect: { path: '/dashboard', hash: '#statistics' } },
-        { path: 'settings', component: () => import('@/views/settings/SettingsView.vue'), meta: { title: '世界 BOSS 与全局设定' } },
         { path: '', redirect: '/dashboard' },
         {
           path: 'dashboard',
           component: () => import('@/views/dashboard/DashboardView.vue'),
           meta: { title: '运行概览' },
         },
+        { path: 'stats', redirect: { path: '/dashboard', hash: '#statistics' } },
+        { path: 'system', redirect: { path: '/dashboard', hash: '#system' } },
+
+        // 核心内容工作台
         {
           path: 'items/:id?',
           component: () => import('@/views/items/ItemsView.vue'),
-          meta: { title: '装备与套装' },
+          meta: { title: '装备与效果工坊' },
         },
+        {
+          path: 'dungeons',
+          component: () => import('@/views/dungeons/DungeonWorkbenchView.vue'),
+          meta: { title: '副本与怪物编排' },
+        },
+        { path: 'monsters', redirect: { path: '/dungeons', query: { tab: 'monsters' } } },
+        { path: 'drops', redirect: { path: '/dungeons', query: { tab: 'monsters' } } },
+
+        // 规则积木库
         {
           path: 'formulas',
-          component: () => import('@/views/formulas/FormulasView.vue'),
-          meta: { title: '公式' },
+          component: () => import('@/views/formulas/MechanicsHubView.vue'),
+          meta: { title: '公式与机制库' },
+        },
+        { path: 'effects', redirect: { path: '/formulas', query: { tab: 'effects' } } },
+        { path: 'stacks', redirect: { path: '/formulas', query: { tab: 'stacks' } } },
+        { path: 'sets', redirect: { path: '/formulas', query: { tab: 'sets' } } },
+
+        {
+          path: 'props',
+          component: () => import('@/views/rules/PropsHubView.vue'),
+          meta: { title: '道具与合成配方' },
+        },
+        { path: 'recipes', redirect: { path: '/props', query: { tab: 'recipes' } } },
+        { path: 'prop-recipes', redirect: { path: '/props', query: { tab: 'prop_recipes' } } },
+
+        // 全局设置与权限
+        {
+          path: 'settings',
+          component: () => import('@/views/settings/SettingsView.vue'),
+          meta: { title: '全局规则与世界 BOSS' },
         },
         {
-          path: 'system',
-          redirect: { path: '/dashboard', hash: '#system' },
+          path: 'users',
+          component: () => import('@/views/users/UsersView.vue'),
+          meta: { title: '网站账号管理', superOnly: true },
         },
       ],
     },
@@ -55,6 +79,8 @@ router.beforeEach(async (to) => {
   if (to.meta.public && auth.user) return '/dashboard'
   if (to.meta.superOnly && !auth.canManageUsers) return '/dashboard'
 })
-router.afterEach((to) => { document.title = `${to.meta.title ?? '管理后台'} · 阿瓦隆` })
+router.afterEach((to) => {
+  document.title = `${to.meta.title ?? '规则工作台'} · 阿瓦隆`
+})
 
 export default router

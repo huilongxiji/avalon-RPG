@@ -2,13 +2,22 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import DraftBar from '@/components/DraftBar.vue'
 import { useRulesStore } from '@/stores/rules'
 import { showError } from '@/api/edit'
-import { deleteRecord, fetchRecords, HELP, TITLES, type Category, type RuleRecord, type RuleRecords } from '@/api/rulesManage'
+import {
+  deleteRecord,
+  fetchRecords,
+  HELP,
+  TITLES,
+  type Category,
+  type RuleRecord,
+  type RuleRecords,
+} from '@/api/rulesManage'
 import RuleDialog from './RuleDialog.vue'
 
-const props = defineProps<{ category: Category }>()
+const props = withDefaults(defineProps<{ category: Category; embedded?: boolean }>(), {
+  embedded: false,
+})
 const rules = useRulesStore()
 const result = ref<RuleRecords | null>(null)
 const loading = ref(false)
@@ -52,60 +61,124 @@ const filtered = computed(() => {
   })
 })
 const rows = computed(() => filtered.value.slice((page.value - 1) * 20, page.value * 20))
-const canEdit = computed(() => rules.canEdit && !!result.value?.draft && result.value.version_id === rules.state?.draft?.id)
+const canEdit = computed(() => rules.canEdit)
 
 async function load() {
   const id = ++requestId
-  loading.value = true; error.value = ''
+  loading.value = true
+  error.value = ''
   try {
-    const value = await fetchRecords(props.category, rules.useDraft)
+    const value = await fetchRecords(props.category)
     if (id === requestId) {
       result.value = value
       page.value = Math.min(page.value, Math.max(1, Math.ceil(filtered.value.length / 20)))
     }
-  } catch (e) { if (id === requestId) { result.value = null; error.value = (e as Error).message } }
-  finally { if (id === requestId) loading.value = false }
+  } catch (e) {
+    if (id === requestId) {
+      result.value = null
+      error.value = (e as Error).message
+    }
+  } finally {
+    if (id === requestId) loading.value = false
+  }
 }
 
-function edit(row: RuleRecord | null, copy = false) { selected.value = row; copying.value = copy; open.value = true }
-async function saved() { await rules.changed(); await load() }
-async function remove(row: RuleRecord) {
-  try { await ElMessageBox.confirm(`从草稿删除「${row.name}」？激活前不影响当前游戏。`, '删除规则', { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }) }
-  catch { return }
-  deleting.value = row.key
-  try { await deleteRecord(props.category, row, result.value!.version_id); ElMessage.success('已从草稿删除'); await saved() }
-  catch (e) { await showError(e, '删除没有成功') }
-  finally { deleting.value = '' }
+function edit(row: RuleRecord | null, copy = false) {
+  selected.value = row
+  copying.value = copy
+  open.value = true
 }
+
+async function saved() {
+  await rules.changed()
+  await load()
+}
+
+async function remove(row: RuleRecord) {
+  try {
+    await ElMessageBox.confirm(`确定删除「${row.name}」吗？删除后立即生效。`, '删除规则', {
+      type: 'warning',
+      confirmButtonText: '确认删除',
+      cancelButtonText: '取消',
+    })
+  } catch {
+    return
+  }
+  deleting.value = row.key
+  try {
+    await deleteRecord(props.category, row, result.value?.version_id ?? 0)
+    ElMessage.success('已删除并生效')
+    await saved()
+  } catch (e) {
+    await showError(e, '删除没有成功')
+  } finally {
+    deleting.value = ''
+  }
+}
+
 async function beforeLeave() {
   if (open.value && dirty.value) {
-    try { await ElMessageBox.confirm('编辑内容尚未保存，离开会放弃这些修改。', '离开此页', { confirmButtonText: '放弃并离开', cancelButtonText: '继续编辑', type: 'warning' }) }
-    catch { return false }
+    try {
+      await ElMessageBox.confirm('编辑内容尚未保存，离开会放弃这些修改。', '离开此页', {
+        confirmButtonText: '放弃并离开',
+        cancelButtonText: '继续编辑',
+        type: 'warning',
+      })
+    } catch {
+      return false
+    }
   }
   open.value = false
 }
+
 onBeforeRouteLeave(beforeLeave)
 onBeforeRouteUpdate(beforeLeave)
-watch(() => props.category, () => { query.value = ''; kindFilter.value = 'all'; result.value = null })
-watch([query, kindFilter], () => { page.value = 1 })
-watch(() => [props.category, rules.useDraft, rules.revision], () => { page.value = 1; void load() })
-onMounted(async () => { await rules.refresh(); await load() })
+watch(
+  () => props.category,
+  () => {
+    query.value = ''
+    kindFilter.value = 'all'
+    result.value = null
+  },
+)
+watch([query, kindFilter], () => {
+  page.value = 1
+})
+watch(
+  () => [props.category, rules.revision],
+  () => {
+    page.value = 1
+    void load()
+  },
+)
+onMounted(async () => {
+  await rules.refresh()
+  await load()
+})
 </script>
 
 <template>
   <section>
-    <DraftBar />
-    <div class="heading">
+    <div class="heading" :class="{ embedded }">
       <div>
-        <h2>{{ category === 'monsters' ? '怪物与 BOSS 管理' : `${TITLES[category]}管理` }}</h2>
+        <h2 v-if="!embedded">{{ category === 'monsters' ? '怪物与 BOSS 管理' : `${TITLES[category]}管理` }}</h2>
         <p>{{ HELP[category] }}</p>
       </div>
-      <el-tooltip :disabled="canEdit" :content="rules.whyNot || '请刷新草稿'">
-        <span><el-button v-if="category !== 'drops'" type="primary" :disabled="!canEdit || loading" @click="edit(null)">新建{{ TITLES[category] }}</el-button></span>
+      <el-tooltip :disabled="canEdit" :content="rules.whyNot">
+        <span>
+          <el-button
+            v-if="category !== 'drops'"
+            type="primary"
+            :disabled="!canEdit || loading"
+            @click="edit(null)"
+          >
+            + 新建{{ TITLES[category] }}
+          </el-button>
+        </span>
       </el-tooltip>
     </div>
     <div class="toolbar">
-      <el-input v-model="query" clearable placeholder="搜索编号、名称或内容" class="search" />
+      <el-input v-model="query" clearable placeholder="搜索编号、名称或内容说明" class="search" />
       <el-radio-group v-if="category === 'monsters'" v-model="kindFilter" size="default">
         <el-radio-button value="all">全部 ({{ kindCounts.all }})</el-radio-button>
         <el-radio-button value="boss">BOSS ({{ kindCounts.boss }})</el-radio-button>
@@ -113,8 +186,8 @@ onMounted(async () => { await rules.refresh(); await load() })
         <el-radio-button value="elite">精英 ({{ kindCounts.elite }})</el-radio-button>
         <el-radio-button value="normal">普通 ({{ kindCounts.normal }})</el-radio-button>
       </el-radio-group>
-      <el-button :loading="loading" @click="load">刷新列表</el-button>
-      <span class="muted">共 {{ filtered.length }} 条 · {{ result?.draft ? '草稿' : '生效版本' }} {{ result?.version_id ?? '—' }}</span>
+      <el-button :loading="loading" @click="load">刷新</el-button>
+      <span class="muted">共 {{ filtered.length }} 条 · 生效版本 v{{ result?.version_id ?? '—' }}</span>
     </div>
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
     <el-table v-loading="loading" :data="rows" row-key="key" empty-text="没有符合条件的规则" stripe>
@@ -128,11 +201,13 @@ onMounted(async () => { await rules.refresh(); await load() })
           <span class="lv-text">Lv.{{ row.data.level }}</span>
         </template>
       </el-table-column>
-      <el-table-column prop="summary" label="内容" min-width="280" show-overflow-tooltip />
-      <el-table-column label="引用" width="90">
+      <el-table-column prop="summary" label="内容摘要" min-width="280" show-overflow-tooltip />
+      <el-table-column label="被引用" width="95">
         <template #default="{ row }">
-          <el-popover v-if="row.references.length" placement="left" trigger="hover" :width="300">
-            <template #reference><el-tag type="info">{{ row.references.length }} 处</el-tag></template>
+          <el-popover v-if="row.references.length" placement="left" trigger="hover" :width="320">
+            <template #reference>
+              <el-tag type="info" size="small">{{ row.references.length }} 处</el-tag>
+            </template>
             <div v-for="refItem in row.references" :key="refItem">{{ refItem }}</div>
           </el-popover>
           <span v-else class="muted">—</span>
@@ -142,26 +217,55 @@ onMounted(async () => { await rules.refresh(); await load() })
         <template #default="{ row }">
           <el-button link type="primary" @click="edit(row)">{{ canEdit ? '编辑' : '查看' }}</el-button>
           <template v-if="canEdit && category !== 'drops'">
-            <el-button link type="primary" @click="edit(row, true)">复制</el-button>
-            <el-tooltip :disabled="!row.protected_reason && !row.references.length" :content="row.protected_reason || '请先解除其他规则的引用'">
-              <span><el-button link type="danger" :loading="deleting === row.key" :disabled="!!row.protected_reason || !!row.references.length || !!deleting" @click="remove(row)">删除</el-button></span>
+            <el-button link type="primary" @click="edit(row, true)">克隆</el-button>
+            <el-tooltip
+              :disabled="!row.protected_reason && !row.references.length"
+              :content="row.protected_reason || '请先解除其他规则的引用'"
+            >
+              <span>
+                <el-button
+                  link
+                  type="danger"
+                  :loading="deleting === row.key"
+                  :disabled="!!row.protected_reason || !!row.references.length || !!deleting"
+                  @click="remove(row)"
+                >
+                  删除
+                </el-button>
+              </span>
             </el-tooltip>
           </template>
         </template>
       </el-table-column>
     </el-table>
-    <el-pagination v-model:current-page="page" class="pagination" :total="filtered.length" :page-size="20" layout="total, prev, pager, next" />
-    <RuleDialog v-model="open" :category="category" :record="selected" :copy="copying" :readonly="!canEdit" :version-id="result?.version_id ?? 0" :draft="!!result?.draft" @saved="saved" @dirty="dirty = $event" />
+    <el-pagination
+      v-model:current-page="page"
+      class="pagination"
+      :total="filtered.length"
+      :page-size="20"
+      layout="total, prev, pager, next"
+    />
+    <RuleDialog
+      v-model="open"
+      :category="category"
+      :record="selected"
+      :copy="copying"
+      :readonly="!canEdit"
+      :version-id="result?.version_id ?? 0"
+      @saved="saved"
+      @dirty="dirty = $event"
+    />
   </section>
 </template>
 
 <style scoped>
-.heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin: 24px 0; }
-h2 { margin: 0 0 10px; font-size: 22px; }
-p, .muted { color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.7; }
-.toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 18px; }
+.heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin: 12px 0 18px; }
+.heading.embedded { margin: 4px 0 14px; }
+h2 { margin: 0 0 6px; font-size: 20px; }
+p, .muted { color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.7; margin: 0; }
+.toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
 .search { max-width: 300px; }
 .lv-text { margin-left: 8px; font-size: 13px; color: var(--el-text-color-regular); }
-.pagination { justify-content: flex-end; margin-top: 18px; }
-.el-alert { margin-bottom: 16px; }
+.pagination { justify-content: flex-end; margin-top: 16px; }
+.el-alert { margin-bottom: 14px; }
 </style>

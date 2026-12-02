@@ -1,11 +1,23 @@
 <script setup lang="ts">
-// 新建 / 修改公式（只改草稿）。原式边写边检查：写法对不对、读成中文是什么意思
+// 新建 / 修改伤害计算与系统公式：支持变量定义、智能表达式积木、在线数值试算沙盒，保存后立即生效。
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import type { FormulaDef, FormulaRef } from '@/api/catalog'
-import { checkExpr, createFormula, showError, updateFormula, type ExprCheckResult } from '@/api/edit'
+import SmartExprInput from '@/components/SmartExprInput.vue'
+import { fetchFormulas, type FormulaDef, type FormulaRef } from '@/api/catalog'
+import { createFormula, showError, updateFormula } from '@/api/edit'
 
-const props = defineProps<{ modelValue: boolean; formula: FormulaRef | null; all: FormulaRef[] }>()
+const props = withDefaults(
+  defineProps<{
+    modelValue: boolean
+    formula: FormulaRef | null
+    all?: FormulaRef[]
+    suggestedName?: string
+  }>(),
+  {
+    all: () => [],
+    suggestedName: '',
+  },
+)
 const emit = defineEmits<{ 'update:modelValue': [v: boolean]; saved: [f: FormulaRef] }>()
 
 const open = computed({
@@ -13,80 +25,90 @@ const open = computed({
   set: (v: boolean) => emit('update:modelValue', v),
 })
 const creating = computed(() => props.formula == null)
-const locked = computed(() => !!props.formula?.required) // 战斗内置：不能改代号和变量名
+const locked = computed(() => !!props.formula?.required)
 
-const form = reactive({ name: '', title: '', description: '', expr: '', vars: [] as { key: string; label: string }[] })
-const check = ref<ExprCheckResult | null>(null)
-const checking = ref(false)
+const form = reactive({
+  name: '',
+  title: '',
+  description: '',
+  expr: '',
+  vars: [] as { key: string; label: string }[],
+})
+const exprValid = ref(false)
 const saving = ref(false)
-const exprBox = ref<{ textarea?: HTMLTextAreaElement } | null>(null)
+const localFormulas = ref<FormulaRef[]>([])
+
+const allFormulas = computed(() => (props.all.length ? props.all : localFormulas.value))
+
+const PRESET_TEMPLATES: { label: string; vars: { key: string; label: string }[]; expr: string; desc: string }[] = [
+  {
+    label: '攻击倍率型伤害',
+    vars: [
+      { key: 'atk', label: '自身攻击' },
+      { key: 'rate', label: '技能倍率%' },
+    ],
+    expr: 'floor(atk * rate / 100)',
+    desc: '按自身攻击百分比造成伤害',
+  },
+  {
+    label: '攻法双修混合伤害',
+    vars: [
+      { key: 'atk', label: '自身攻击' },
+      { key: 'mp', label: '自身法力' },
+    ],
+    expr: 'floor(atk * 1.2 + mp * 0.8)',
+    desc: '同时受攻击与法力加成的混合伤害',
+  },
+  {
+    label: '斩杀/已损生命附加伤害',
+    vars: [
+      { key: 'atk', label: '自身攻击' },
+      { key: 'lost_hp', label: '对手已损生命' },
+    ],
+    expr: 'floor(atk * 0.8 + lost_hp * 0.08)',
+    desc: '对手生命越低伤害越高',
+  },
+  {
+    label: '带上限成长加成',
+    vars: [
+      { key: 'level', label: '等级或层数' },
+      { key: 'cap', label: '最高上限' },
+    ],
+    expr: 'min(cap, floor(level * 2.5))',
+    desc: '随等级或层数线性成长并受上限约束',
+  },
+]
+
+function applyTemplate(tpl: (typeof PRESET_TEMPLATES)[number]) {
+  if (!locked.value) {
+    form.vars = tpl.vars.map((v) => ({ ...v }))
+  }
+  form.expr = tpl.expr
+  if (!form.description) form.description = tpl.desc
+}
 
 watch(
   () => props.modelValue,
-  (v) => {
+  async (v) => {
     if (!v) return
+    if (!props.all.length) {
+      try {
+        localFormulas.value = await fetchFormulas()
+      } catch {
+        localFormulas.value = []
+      }
+    }
     const f = props.formula
-    form.name = f?.name ?? ''
+    form.name = f?.name ?? props.suggestedName ?? ''
     form.title = f?.title ?? ''
     form.description = f?.description ?? ''
-    form.expr = f?.expr ?? ''
+    form.expr = f?.expr ?? 'floor(atk * 1.2)'
     form.vars = Object.entries(f?.variables ?? {}).map(([key, label]) => ({ key, label }))
-    if (!f) form.vars = [{ key: 'x', label: '' }]
-    check.value = null
-    runCheck()
+    if (!f && !form.vars.length) {
+      form.vars = [{ key: 'atk', label: '自身攻击' }]
+    }
   },
 )
-
-let timer: ReturnType<typeof setTimeout> | undefined
-watch(
-  () => [form.expr, form.vars.map((v) => v.key + '=' + v.label).join('|')],
-  () => {
-    clearTimeout(timer)
-    timer = setTimeout(runCheck, 300)
-  },
-)
-
-async function runCheck() {
-  if (!form.expr.trim()) {
-    check.value = { ok: false, message: '请填写原式', readable: '' }
-    return
-  }
-  checking.value = true
-  try {
-    check.value = await checkExpr({
-      expr: form.expr,
-      names: form.vars.map((v) => v.key).filter((k) => k),
-      labels: Object.fromEntries(form.vars.filter((v) => v.key && v.label).map((v) => [v.key, v.label])),
-      formulas: true,
-    })
-  } catch (e) {
-    check.value = { ok: false, message: (e as Error).message, readable: '' }
-  } finally {
-    checking.value = false
-  }
-}
-
-// 可以调用的其他公式（点一下插入到原式里）
-const callable = computed(() => props.all.filter((f) => f.name !== props.formula?.name))
-function insert(text: string) {
-  const el = exprBox.value?.textarea
-  const at = el?.selectionStart ?? form.expr.length
-  form.expr = form.expr.slice(0, at) + text + form.expr.slice(el?.selectionEnd ?? at)
-}
-function callText(f: FormulaRef) {
-  return `${f.name}(${Object.keys(f.variables).join(', ')})`
-}
-
-const FUNCTIONS: [string, string][] = [
-  ['min(a, b)', '取小的'],
-  ['max(a, b)', '取大的'],
-  ['abs(x)', '绝对值'],
-  ['floor(x)', '向下取整'],
-  ['ceil(x)', '向上取整'],
-  ['round(x)', '四舍五入'],
-  ['sqrt(x)', '开平方'],
-  ['clamp(x, 下限, 上限)', '限制在范围内'],
-]
 
 async function save() {
   const keys = form.vars.map((v) => v.key.trim())
@@ -94,16 +116,16 @@ async function save() {
   if (new Set(keys).size !== keys.length) return ElMessage.warning('变量名不能重复')
   const body: FormulaDef = {
     name: form.name.trim(),
-    title: form.title.trim(),
+    title: form.title.trim() || form.name.trim(),
     description: form.description.trim(),
     expr: form.expr.trim(),
     params: Object.fromEntries(form.vars.map((v) => [v.key.trim(), v.label.trim()])),
   }
-  if (!body.name) return ElMessage.warning('请填写代号')
+  if (!body.name) return ElMessage.warning('请填写公式代号')
   saving.value = true
   try {
     const saved = props.formula ? await updateFormula(props.formula.name, body) : await createFormula(body)
-    ElMessage.success('已保存到草稿')
+    ElMessage.success(props.formula ? '公式修改已保存并立即生效' : `已新建公式「${saved.title || saved.name}」，可直接在装备效果中调用`)
     emit('saved', saved)
     open.value = false
   } catch (e) {
@@ -115,74 +137,116 @@ async function save() {
 </script>
 
 <template>
-  <el-dialog v-model="open" :title="creating ? '新建公式' : `修改公式：${formula?.title || formula?.name}`" width="820px" top="5vh">
-    <el-form label-width="80px">
-      <el-form-item label="中文名称">
-        <el-input v-model="form.title" maxlength="64" placeholder="例如：暴击后的伤害" />
+  <el-dialog
+    v-model="open"
+    :title="creating ? '新建伤害/数值公式' : `修改公式：${formula?.title || formula?.name}`"
+    width="min(880px, 95vw)"
+    top="4vh"
+    append-to-body
+    destroy-on-close
+  >
+    <el-form label-width="90px">
+      <div v-if="creating" class="tpl-bar">
+        <span class="tpl-label">一键套用常用模板：</span>
+        <el-button v-for="tpl in PRESET_TEMPLATES" :key="tpl.label" size="small" plain @click="applyTemplate(tpl)">
+          {{ tpl.label }}
+        </el-button>
+      </div>
+
+      <div class="two-col">
+        <el-form-item label="公式代号" required>
+          <el-input
+            v-model="form.name"
+            :disabled="locked"
+            maxlength="64"
+            placeholder="如：星辉斩伤害 或 star_slash（支持中文，不以数字开头）"
+          />
+          <div class="tip">
+            {{
+              locked
+                ? '战斗内核固定按此代号调用，不可修改代号。'
+                : '在装备效果或其他公式中写 代号(参数1, 参数2) 即可直接调用。'
+            }}
+          </div>
+        </el-form-item>
+        <el-form-item label="中文名称">
+          <el-input v-model="form.title" maxlength="64" placeholder="显示在流程图和列表中的名称，如：星辉斩法术伤害" />
+        </el-form-item>
+      </div>
+
+      <el-form-item label="用途说明">
+        <el-input v-model="form.description" placeholder="简要说明该公式用于哪类装备或战斗阶段" />
       </el-form-item>
-      <el-form-item label="代号" required>
-        <el-input v-model="form.name" :disabled="locked" maxlength="64" placeholder="例如：翻倍（可以用中文，不能以数字开头）" />
-        <div class="tip">
-          {{ locked ? '战斗计算按这个代号调用它，不能改。' : '在别的公式里这样调用：代号(值, 值…)，例如 翻倍(x)。' }}
-        </div>
-      </el-form-item>
-      <el-form-item label="说明">
-        <el-input v-model="form.description" type="textarea" :rows="2" />
-      </el-form-item>
-      <el-form-item label="变量">
+
+      <el-form-item label="入参变量">
         <div class="vars">
           <div v-for="(v, i) in form.vars" :key="i" class="var-row">
-            <el-input v-model="v.key" :disabled="locked" placeholder="变量名" class="var-key" />
-            <el-input v-model="v.label" placeholder="中文说明，例如：攻击方等级" />
-            <el-button v-if="!locked" link type="danger" @click="form.vars.splice(i, 1)">删除</el-button>
+            <el-input v-model="v.key" :disabled="locked" placeholder="英文变量名，如 atk" class="var-key" />
+            <el-input v-model="v.label" placeholder="中文含义，如 自身攻击（用于生成中文读法）" />
+            <el-button v-if="!locked && form.vars.length > 1" link type="danger" @click="form.vars.splice(i, 1)">
+              移除
+            </el-button>
           </div>
-          <el-button v-if="!locked" size="small" @click="form.vars.push({ key: '', label: '' })">+ 添加变量</el-button>
-          <div v-else class="tip">战斗计算按这些变量名传值，变量名不能改，只能改中文说明。</div>
+          <div>
+            <el-button v-if="!locked" size="small" @click="form.vars.push({ key: '', label: '' })">
+              + 添加输入变量
+            </el-button>
+            <span v-else class="tip">内置公式入参顺序固定，可修改中文说明与下方计算原式。</span>
+          </div>
         </div>
       </el-form-item>
-      <el-form-item label="原式" required>
-        <el-input ref="exprBox" v-model="form.expr" type="textarea" :rows="4" class="mono" />
-        <div class="check">
-          <template v-if="checking">检查中……</template>
-          <template v-else-if="check?.ok">
-            <span class="ok">✓ 写法正确</span>
-            <span v-if="check.readable" class="readable">读作：{{ check.readable }}</span>
-          </template>
-          <span v-else-if="check" class="bad">✗ {{ check.message }}</span>
-        </div>
-        <div class="helpers">
-          <span class="label">函数：</span>
-          <el-tooltip v-for="[text, label] in FUNCTIONS" :key="text" :content="label" placement="top">
-            <el-tag size="small" effect="plain" class="chip" @click="insert(text)">{{ text }}</el-tag>
-          </el-tooltip>
-        </div>
-        <div class="helpers">
-          <span class="label">调用公式：</span>
-          <el-tooltip v-for="f in callable" :key="f.name" :content="callText(f)" placement="top">
-            <el-tag size="small" type="success" effect="plain" class="chip" @click="insert(callText(f))">
-              {{ f.title || f.name }}
-            </el-tag>
-          </el-tooltip>
-        </div>
-        <div class="tip">
-          运算：加 +、减 -、乘 *、除 /、整除 //、取余 %、乘方 **；比较 &lt; &gt; &lt;= &gt;= ==；
-          并且 and、或者 or；条件写法：值1 if 条件 else 值2
-        </div>
+
+      <el-form-item label="计算原式" required>
+        <SmartExprInput
+          v-model="form.expr"
+          mode="formula"
+          multiline
+          :rows="4"
+          required
+          :vars="form.vars"
+          :formulas="allFormulas"
+          :exclude-formula="form.name"
+          default-open-helper
+          @validity="exprValid = $event"
+        />
       </el-form-item>
     </el-form>
     <template #footer>
       <el-button @click="open = false">取消</el-button>
-      <el-button type="primary" :loading="saving" :disabled="check ? !check.ok : true" @click="save">保存到草稿</el-button>
+      <el-button type="primary" :loading="saving" :disabled="!exprValid" @click="save">
+        立即保存并生效
+      </el-button>
     </template>
   </el-dialog>
 </template>
 
 <style scoped>
+.tpl-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 14px;
+  background: var(--el-color-primary-light-9);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.tpl-label {
+  font-weight: 600;
+  color: var(--el-color-primary);
+}
+.two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 16px;
+}
 .tip {
   width: 100%;
   font-size: 12px;
   color: var(--el-text-color-secondary);
-  line-height: 1.6;
+  line-height: 1.5;
+  margin-top: 2px;
 }
 .vars {
   width: 100%;
@@ -199,38 +263,9 @@ async function save() {
   width: 180px;
   flex-shrink: 0;
 }
-.mono :deep(textarea) {
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-}
-.check {
-  width: 100%;
-  margin-top: 4px;
-  font-size: 13px;
-  line-height: 1.6;
-}
-.ok {
-  color: var(--el-color-success);
-  margin-right: 12px;
-}
-.bad {
-  color: var(--el-color-danger);
-}
-.readable {
-  color: var(--el-text-color-regular);
-}
-.helpers {
-  width: 100%;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  align-items: center;
-  margin-top: 6px;
-}
-.label {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-.chip {
-  cursor: pointer;
+@media (max-width: 680px) {
+  .two-col {
+    grid-template-columns: 1fr;
+  }
 }
 </style>
