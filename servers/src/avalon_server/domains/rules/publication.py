@@ -22,6 +22,10 @@ class RulePublication:
 
     @atomic_edit
     async def activate_draft(self, *, actor: str) -> RuleVersionInfo:
+        (row, _, _) = await self.editor.active()
+        return info(row)
+
+    async def _legacy_activate_draft(self, *, actor: str) -> RuleVersionInfo:
         (row, data, _) = await self.editor.draft()
         result = await self.editor.validate()
         if not result.ok:
@@ -52,6 +56,7 @@ class RulePublication:
             before, data, version_id=version_id, actor=actor
         )
         await self.repository.activate_version(version_id, actor=actor)
+        self.editor.forget_cache()
         await self.repository.audit(
             version=row, actor=actor, action="rollback", target=f"版本 {version_id}"
         )

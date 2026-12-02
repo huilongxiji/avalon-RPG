@@ -373,14 +373,9 @@ class RuleManager:
         return await self.repository.published_props()
 
     @atomic_edit
-    async def pick(self, use_draft: bool) -> tuple[int, RuleData, bool]:
-        if use_draft and await self.editor.draft_row() is not None:
-            (row, data, _) = await self.editor.draft()
-            return (row.id, data, True)
-        version = await self.repository.active_version_id()
-        if version is None:
-            raise GameError("not_found", "还没有生效的规则版本")
-        return (version, await self.editor.frozen_data(version), False)
+    async def pick(self, use_draft: bool = False) -> tuple[int, RuleData, bool]:
+        (row, data, _) = await self.editor.active()
+        return (row.id, data, True)
 
     @atomic_edit
     async def listing(self, category: RuleCategory, use_draft: bool) -> RuleRecords:
@@ -428,15 +423,15 @@ class RuleManager:
         }
 
     async def _prepare(self, category: RuleCategory, key: str | None, body: RuleWrite | RuleDelete):
-        (row, data, _) = await self.editor.draft()
-        if row.id != body.version_id:
-            raise GameError("rules_conflict", "草稿已切换，请关闭编辑窗口并刷新列表")
+        (row, data, _) = await self.editor.active()
+        if body.version_id and row.id != body.version_id:
+            raise GameError("rules_conflict", "规则版本已变化，请刷新页面后重试")
         old = _find(data, category, key) if key is not None else None
-        if old is not None and body.before_hash != fingerprint(old):
+        if old is not None and getattr(body, 'before_hash', None) and body.before_hash != fingerprint(old):
             raise GameError(
-                "rules_conflict", "这条规则已被修改，请刷新后重新编辑；当前输入尚未保存"
+                "rules_conflict", "这条规则已被其他人修改，请刷新后重新编辑"
             )
-        if old is None and body.before_hash is not None:
+        if old is None and getattr(body, 'before_hash', None) is not None:
             raise GameError("invalid", "新建规则不能携带旧记录的校验值")
         return (row, data, old)
 
@@ -550,3 +545,132 @@ class RuleManager:
             target=f"{LABELS[category]} {key}",
             before=document(old),
         )
+
+
+    @atomic_edit
+    async def save_dungeon_monster(
+        self,
+        dungeon_id: int,
+        monster_key: str | None,
+        monster_raw: dict,
+        *,
+        weight: int = 10,
+        as_hidden: bool = False,
+        actor: str,
+    ) -> dict:
+        """在指定副本内直接新建或编辑怪物，并自动挂入该副本遇怪表或隐秘怪位。"""
+        from avalon_contracts.rules.monster import Encounter
+
+        (row, data, _) = await self.editor.active()
+        dungeon = next((d for d in data.dungeons if d.id == dungeon_id), None)
+        if dungeon is None:
+            raise GameError("not_found", f"没有编号为 {dungeon_id} 的副本")
+        monster = parse("monsters", monster_raw)
+        assert isinstance(monster, MonsterDef)
+        monsters = list(data.monsters)
+        if monster_key is None:
+            if any(m.id == monster.id for m in monsters):
+                raise GameError("rules_conflict", f"怪物代号 {monster.id} 已被使用")
+            if any(m.name == monster.name for m in monsters):
+                raise GameError("rules_conflict", f"怪物名称 {monster.name} 已被使用")
+            monsters.append(monster)
+            before_doc = None
+            action = "create_dungeon_monster"
+        else:
+            idx = next((i for i, m in enumerate(monsters) if m.id == monster_key), None)
+            if idx is None:
+                raise GameError("not_found", f"找不到怪物 {monster_key}")
+            if monster.id != monster_key:
+                raise GameError("invalid", "已有怪物的代号不能修改")
+            before_doc = document(monsters[idx])
+            monsters[idx] = monster
+            action = "edit_dungeon_monster"
+
+        if as_hidden or monster.kind == "hidden":
+            encounters = [e for e in dungeon.encounters if e.monster_id != monster.id]
+            updated_dungeon = dungeon.model_copy(
+                update={"hidden_id": monster.id, "encounters": encounters}
+            )
+        else:
+            encounters = list(dungeon.encounters)
+            e_idx = next((i for i, e in enumerate(encounters) if e.monster_id == monster.id), None)
+            safe_weight = max(1, int(weight))
+            if e_idx is None:
+                encounters.append(Encounter(monster_id=monster.id, weight=safe_weight))
+            else:
+                encounters[e_idx] = Encounter(monster_id=monster.id, weight=safe_weight)
+            hidden_id = "" if dungeon.hidden_id == monster.id else dungeon.hidden_id
+            updated_dungeon = dungeon.model_copy(
+                update={"encounters": encounters, "hidden_id": hidden_id}
+            )
+
+        dungeons = [updated_dungeon if d.id == dungeon_id else d for d in data.dungeons]
+        candidate = replace(data, monsters=monsters, dungeons=dungeons)
+        validate(candidate)
+        await self.editor.commit_live(
+            row,
+            candidate,
+            ["monsters", "dungeons"],
+            actor=actor,
+            action=action,
+            target=f"副本 {dungeon.name} · 怪物 {monster.name}",
+            before=before_doc,
+            after=document(monster),
+        )
+        return {
+            "monster": record(candidate, "monsters", monster, set()).model_dump(mode="json"),
+            "dungeon": record(candidate, "dungeons", updated_dungeon, set()).model_dump(mode="json"),
+        }
+
+    @atomic_edit
+    async def create_dungeon_bundle(
+        self,
+        dungeon_raw: dict,
+        new_monsters: list[dict],
+        *,
+        actor: str,
+    ) -> RuleRecord:
+        """原子新建副本及其初始怪物，避免空副本无法通过遇怪权重校验。"""
+
+        (row, data, _) = await self.editor.active()
+        monsters = list(data.monsters)
+        created_encounters: list[dict] = list(dungeon_raw.get("encounters") or [])
+        hidden_id: str = str(dungeon_raw.get("hidden_id") or "")
+
+        for m_entry in new_monsters:
+            m_weight = max(1, int(m_entry.get("weight", 10)))
+            m_doc = {k: v for k, v in m_entry.items() if k != "weight"}
+            m_obj = parse("monsters", m_doc)
+            assert isinstance(m_obj, MonsterDef)
+            if any(x.id == m_obj.id for x in monsters):
+                raise GameError("rules_conflict", f"怪物代号 {m_obj.id} 已存在")
+            if any(x.name == m_obj.name for x in monsters):
+                raise GameError("rules_conflict", f"怪物名称 {m_obj.name} 已存在")
+            monsters.append(m_obj)
+            if m_obj.kind == "hidden":
+                hidden_id = m_obj.id
+            else:
+                created_encounters.append({"monster_id": m_obj.id, "weight": m_weight})
+
+        d_payload = {**dungeon_raw, "encounters": created_encounters, "hidden_id": hidden_id}
+        dungeon = parse("dungeons", d_payload)
+        assert isinstance(dungeon, DungeonDef)
+        if any(d.id == dungeon.id for d in data.dungeons):
+            raise GameError("rules_conflict", f"副本编号 {dungeon.id} 已被使用")
+        if any(d.name == dungeon.name for d in data.dungeons):
+            raise GameError("rules_conflict", f"副本名称 {dungeon.name} 已被使用")
+
+        dungeons = [*data.dungeons, dungeon]
+        candidate = replace(data, monsters=monsters, dungeons=dungeons)
+        validate(candidate)
+        categories = ["dungeons", *(["monsters"] if new_monsters else [])]
+        await self.editor.commit_live(
+            row,
+            candidate,
+            categories,
+            actor=actor,
+            action="create_dungeon_bundle",
+            target=f"副本 {dungeon.id} {dungeon.name}",
+            after=document(dungeon),
+        )
+        return record(candidate, "dungeons", dungeon, set())

@@ -47,8 +47,7 @@ class RuleQueryService:
 
     @atomic_edit
     async def pick(self, draft=False):
-        if draft and await self.editor.draft_row() is not None:
-            return (await self.editor.draft())[2]
+        # 无草稿实时生效模式：始终读取在线最新编译规则
         rules = self.runtime.get()
         if rules is None:
             raise GameError("not_found", "规则库尚未初始化")
@@ -118,3 +117,107 @@ class RuleQueryService:
         except Exception:
             readable = ""
         return {"ok": True, "message": "", "readable": readable}
+
+
+    @atomic_edit
+    async def expr_eval(self, body) -> dict:
+        """在线沙盒试算公式或效果表达式：支持自定义变量、自身/目标面板属性、层数及调用任意已有公式。"""
+        from avalon_engine.expr import FORMULAS_KEY, ExprRuntimeError, ZeroDict
+
+        rules = await self.pick()
+        signatures = {name: f.params for (name, f) in rules.formulas.items()}
+        try:
+            compiled = compile_expr(
+                body.expr,
+                set(body.names) if body.names is not None else None,
+                signatures,
+            )
+        except ExprError as exc:
+            return {"ok": False, "message": str(exc), "readable": "", "value": None}
+
+        try:
+            readable = Explainer(rules, labels=body.labels).expr(body.expr)
+        except Exception:
+            readable = ""
+
+        ctx = body.context or {}
+        self_stats = ZeroDict({k: s.default for k, s in rules.stats.items()})
+        self_stats.update({
+            "hp": 2000, "atk": 300, "defense": 100, "agi": 80, "mp": 200, "crit": 25, "crit_dmg": 150,
+            **(ctx.get("self_stats") or {}),
+        })
+        foe_stats = ZeroDict({k: s.default for k, s in rules.stats.items()})
+        foe_stats.update({
+            "hp": 5000, "atk": 220, "defense": 120, "magic_resist": 80, "agi": 60,
+            **(ctx.get("foe_stats") or {}),
+        })
+        self_stacks = ZeroDict(ctx.get("self_stacks") or {})
+        foe_stacks = ZeroDict(ctx.get("foe_stacks") or {})
+        dmg_type = str(ctx.get("damage_type") or "physical")
+        env: dict = {
+            FORMULAS_KEY: rules.formulas,
+            "round_no": int(ctx.get("round_no", 1)),
+            "pieces": int(ctx.get("pieces", 2)),
+            "self": ZeroDict({
+                **self_stats,
+                "panel": self_stats,
+                "base": ZeroDict(self_stats),
+                "stacks": self_stacks,
+                "vars": ZeroDict(ctx.get("self_vars") or {}),
+                "hp_now": float(ctx.get("self_hp_now", self_stats["hp"])),
+                "hp_max": float(self_stats["hp"]),
+                "shield": float(ctx.get("self_shield", 0)),
+                "level": int(ctx.get("self_level", 50)),
+                "is_player": True,
+                "is_world_boss": False,
+            }),
+            "foe": ZeroDict({
+                **foe_stats,
+                "panel": foe_stats,
+                "base": ZeroDict(foe_stats),
+                "stacks": foe_stacks,
+                "vars": ZeroDict(),
+                "hp_now": float(ctx.get("foe_hp_now", foe_stats["hp"])),
+                "hp_max": float(foe_stats["hp"]),
+                "shield": float(ctx.get("foe_shield", 0)),
+                "level": int(ctx.get("foe_level", 50)),
+                "is_player": False,
+                "is_world_boss": bool(ctx.get("is_world_boss", False)),
+            }),
+            "hit": ZeroDict({
+                "damage": float(ctx.get("hit_damage", 300)),
+                "crit": bool(ctx.get("hit_crit", False)),
+                "dodged": False,
+                "magic": dmg_type == "magic",
+                "physical": dmg_type == "physical",
+                "precision": dmg_type == "precision",
+                "saved": False,
+                "multi": False,
+                "true_part": 0,
+                "precision_crit_dmg": 0,
+                "by": ZeroDict(),
+            }),
+            "seg": ZeroDict({"damage": float(ctx.get("hit_damage", 300)), "kind_magic": dmg_type == "magic", "chase": False}),
+            "dealt": ZeroDict({"amount": float(ctx.get("hit_damage", 300)), "attack": True, "by": ZeroDict()}),
+            "stack": ZeroDict({"count": 1, "adding": 1, "max": 6}),
+            "weapon": ZeroDict({
+                "physical": dmg_type == "physical",
+                "magic": dmg_type == "magic",
+                "precision": dmg_type == "precision",
+                "id": int(ctx.get("weapon_id", 0)),
+            }),
+            "last": ZeroDict({"prevented": False, "count": 0, "damage": 0}),
+        }
+        for k, v in (ctx.get("vars") or {}).items():
+            env[k] = v
+        try:
+            raw_val = compiled(env)
+            if isinstance(raw_val, bool):
+                out_val: int | float | bool = raw_val
+            elif isinstance(raw_val, (int, float)):
+                out_val = int(raw_val) if float(raw_val).is_integer() else round(float(raw_val), 4)
+            else:
+                out_val = float(raw_val)
+            return {"ok": True, "message": "", "readable": readable, "value": out_val}
+        except (ExprRuntimeError, ArithmeticError, ValueError, TypeError) as exc:
+            return {"ok": False, "message": f"试算运行出错：{exc}", "readable": readable, "value": None}

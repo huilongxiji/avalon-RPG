@@ -236,6 +236,39 @@ def effect_detail(rules: RuleSet, definition: EffectDef) -> EffectDetail:
     )
 
 
+
+def _action_called_formulas(actions) -> set[str]:
+    names: set[str] = set()
+    for action in actions:
+        for expr in action.exprs.values():
+            names.update(expr.calls)
+        if action.cond is not None:
+            names.update(action.cond.calls)
+        for _, sub in action.choices:
+            names.update(_action_called_formulas(sub))
+    return names
+
+
+def effect_called_formulas(effect) -> set[str]:
+    """提取一个已编译效果在静态加成、持续光环、触发条件与动作中调用的全部公式代号。"""
+    names: set[str] = set()
+    for s in effect.statics:
+        names.update(s.value.calls)
+        if s.cond is not None:
+            names.update(s.cond.calls)
+    for a in effect.auras:
+        names.update(a.value.calls)
+        if a.cond is not None:
+            names.update(a.cond.calls)
+    for t in effect.triggers:
+        if t.cond is not None:
+            names.update(t.cond.calls)
+        if t.chance is not None:
+            names.update(t.chance.calls)
+        names.update(_action_called_formulas(t.actions))
+    return names
+
+
 def formula_ref(rules: RuleSet, name: str) -> FormulaRef | None:
     formula = rules.formulas.get(name)
     if formula is None:
@@ -243,6 +276,7 @@ def formula_ref(rules: RuleSet, name: str) -> FormulaRef | None:
     variables = dict(formula.variables)
     readable = Explainer(rules, labels=variables).expr(formula.expr.source)
     used_by = [other.name for other in rules.formulas.values() if name in other.expr.calls]
+    used_by += [f'效果:{eff.name}({eff.id})' for eff in rules.effects.values() if name in effect_called_formulas(eff)]
     return FormulaRef(
         name=name,
         title=formula.title or BATTLE_FORMULAS.get(name, ""),
@@ -298,6 +332,14 @@ def item_detail(rules: RuleSet, item_id: int) -> ItemDetail:
         names = list(_ATTACK_FORMULAS[item.damage_type or "physical"])
     else:
         names = list(_DEFENSE_FORMULAS)
+    custom_calls: list[str] = []
+    for eid in _effects_of(rules, item):
+        eff = rules.effects.get(eid)
+        if eff is not None:
+            for fname in sorted(effect_called_formulas(eff)):
+                if fname not in custom_calls:
+                    custom_calls.append(fname)
+    names = custom_calls + [n for n in names if n not in custom_calls]
     for kind in sorted(k for k in effect_kinds if k):
         names += [n for n in _DAMAGE_KIND_FORMULAS.get(kind, ()) if n not in names]
     formulas = [ref for ref in (formula_ref(rules, n) for n in names) if ref is not None]
