@@ -14,7 +14,7 @@ export interface WebUser {
   created_at: string
   last_login_at: string | null
 }
-export interface Identity { user: WebUser; csrf_token: string }
+export interface Identity { user: WebUser; csrf_token: string; session_token?: string }
 export interface UserPage { items: WebUser[]; total: number; page: number; size: number }
 const json = (body: unknown) => ({ body: JSON.stringify(body) })
 export const fetchIdentity = () => request<Identity>('/api/v1/auth/me')

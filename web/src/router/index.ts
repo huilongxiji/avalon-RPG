@@ -12,7 +12,7 @@ const router = createRouter({
       children: [
         { path: 'effects', component: () => import('@/views/rules/RulesManageView.vue'), props: { category: 'effects' }, meta: { title: '效果管理' } },
         { path: 'sets', component: () => import('@/views/rules/RulesManageView.vue'), props: { category: 'sets' }, meta: { title: '套装管理' } },
-        { path: 'monsters', component: () => import('@/views/rules/RulesManageView.vue'), props: { category: 'monsters' }, meta: { title: '怪物管理' } },
+        { path: 'monsters', component: () => import('@/views/rules/RulesManageView.vue'), props: { category: 'monsters' }, meta: { title: '怪物与 BOSS 管理' } },
         { path: 'dungeons', component: () => import('@/views/rules/RulesManageView.vue'), props: { category: 'dungeons' }, meta: { title: '副本管理' } },
         { path: 'drops', component: () => import('@/views/rules/RulesManageView.vue'), props: { category: 'drops' }, meta: { title: '掉落管理' } },
         { path: 'props', component: () => import('@/views/rules/RulesManageView.vue'), props: { category: 'props' }, meta: { title: '道具管理' } },
@@ -21,7 +21,7 @@ const router = createRouter({
         { path: 'stacks', component: () => import('@/views/rules/RulesManageView.vue'), props: { category: 'stacks' }, meta: { title: '层数管理' } },
         { path: 'users', component: () => import('@/views/users/UsersView.vue'), meta: { title: '网站用户', superOnly: true } },
         { path: 'stats', redirect: { path: '/dashboard', hash: '#statistics' } },
-        { path: 'settings', component: () => import('@/views/settings/SettingsView.vue'), meta: { title: '年卡设定' } },
+        { path: 'settings', component: () => import('@/views/settings/SettingsView.vue'), meta: { title: '世界 BOSS 与全局设定' } },
         { path: '', redirect: '/dashboard' },
         {
           path: 'dashboard',
