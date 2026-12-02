@@ -11,7 +11,6 @@ if TYPE_CHECKING:
 from datetime import date, timedelta
 
 from avalon_contracts.api.game_results import CheckinResult, MakeupResult
-
 from avalon_server.domains.players.policies import _apply_gap, _missed_days, checkin_pity
 from avalon_server.domains.players.repositories import CheckinServiceRepository
 from avalon_server.infrastructure.models.game import Checkin

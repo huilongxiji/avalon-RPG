@@ -52,5 +52,5 @@ class Health(BaseModel):
     started_at: datetime | None = None
     # 当前生效的规则版本号（后端填写）
     rules_version: int | None = None
-    # 附加信息，例如 bot 前端报告的 goqbot 连接数
+    # 附加信息，例如 bot 前端报告的 OneBot 连接数
     extra: dict[str, Any] = Field(default_factory=dict)

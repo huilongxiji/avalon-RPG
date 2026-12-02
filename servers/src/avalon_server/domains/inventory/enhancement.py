@@ -16,7 +16,6 @@ if TYPE_CHECKING:
     from avalon_server.domains.players.tuning import TuningPolicy
     from avalon_server.infrastructure.unit_of_work import CoreUnitOfWork
 from avalon_contracts.api.game_results import EnhanceResult, TemperResult
-
 from avalon_server.domains.common.constants import ENHANCE_CHARM_EFFECTS, EQUIP_SLOT_LABELS
 from avalon_server.domains.common.transactions import Rollback
 from avalon_server.domains.inventory.models import EnhancePreview, TemperPlan

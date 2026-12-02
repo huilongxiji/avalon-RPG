@@ -16,7 +16,7 @@ class BackendApplication:
     @asynccontextmanager
     async def lifespan(self, app):
         with FileLock(self.settings.data_dir / "locks/database.lock"):
-            SchemaMigrator(self.settings.data_dir, self.settings.root / "sql/migrations").apply()
+            SchemaMigrator(self.settings.data_dir, self.settings.migrations_dir).apply()
             await self.container.start()
             try:
                 yield

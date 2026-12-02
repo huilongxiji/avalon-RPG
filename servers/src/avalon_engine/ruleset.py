@@ -13,6 +13,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from pydantic import ValidationError
+
 from avalon_contracts.rules.effect import (
     ACTIONS,
     BATTLE_OPS,
@@ -28,7 +30,6 @@ from avalon_contracts.rules.prop import PropDef, RecipeDef
 from avalon_contracts.rules.setting import SettingDef
 from avalon_contracts.rules.stack import StackDef
 from avalon_contracts.rules.stat import StatDef
-from pydantic import ValidationError
 
 from .expr import FORMULAS_KEY, FUNCTIONS, CompiledExpr, ExprError, compile_expr
 

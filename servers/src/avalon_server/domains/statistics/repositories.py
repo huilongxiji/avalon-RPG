@@ -3,10 +3,10 @@ from __future__ import annotations
 from collections import Counter
 from datetime import date, datetime
 
-from avalon_contracts.api.stats import StatsFilter, StatsKind
 from tortoise.functions import Avg, Count, Sum
 from tortoise.transactions import in_transaction
 
+from avalon_contracts.api.stats import StatsFilter, StatsKind
 from avalon_server.domains.repository import ModelRepository, RecordWriter
 from avalon_server.infrastructure.models.game import Player, StatsOutbox
 from avalon_server.infrastructure.models.stats import (

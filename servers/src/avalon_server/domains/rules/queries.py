@@ -5,7 +5,7 @@ from avalon_contracts.errors import GameError
 from avalon_contracts.rules.item import DAMAGE_LABELS, SLOT_LABELS
 from avalon_contracts.rules.setting import SettingDef
 from avalon_engine.expr import ExprError, compile_expr
-from avalon_engine.game_defaults import DEFAULTS, LABELS
+from avalon_engine.game_defaults import ALL_DEFAULTS, BATTLE_LABELS, LABELS
 
 from .editing import atomic_edit
 from .explain import Explainer
@@ -93,9 +93,10 @@ class RuleQueryService:
     @atomic_edit
     async def settings(self, draft=False):
         rules = await self.pick(draft)
+        all_labels = {**BATTLE_LABELS, **LABELS}
         return [
-            SettingDef(key=k, value=rules.setting(k, v), description=LABELS.get(k, k))
-            for (k, v) in DEFAULTS.items()
+            SettingDef(key=k, value=rules.setting(k, v), description=all_labels.get(k, k))
+            for (k, v) in ALL_DEFAULTS.items()
         ]
 
     @atomic_edit

@@ -8,11 +8,12 @@ import uuid
 from dataclasses import replace
 from typing import Any
 
+from fastapi import APIRouter, Body, Depends, Path, Request
+
 from avalon_contracts.api.game import OPERATIONS, Operation
 from avalon_contracts.api.game_views import RESPONSES
 from avalon_contracts.common import ApiResponse
 from avalon_contracts.errors import GameError
-from fastapi import APIRouter, Body, Depends, Path, Request
 
 from .auth import container, player_actor
 

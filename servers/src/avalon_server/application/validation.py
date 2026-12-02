@@ -8,7 +8,6 @@ from dataclasses import asdict, is_dataclass
 from typing import Any
 
 from avalon_contracts.errors import GameError
-
 from avalon_server.domains.common.constants import EQUIP_SLOT_LABELS
 
 

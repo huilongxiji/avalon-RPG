@@ -49,7 +49,7 @@ class ApplicationContainer:
             self.rule_repository = RuleRepository(self.uow)
             self.rule_runtime = RuleRuntime(self.rule_repository)
             self.uow.runtime = self.rule_runtime
-            rule_dir = self.settings.root / "servers/resources/rules"
+            rule_dir = self.settings.rules_dir
             await RuleSeed(rule_dir, self.rule_repository).initialize()
             await self.rule_runtime.reload()
             manifest = json.loads((rule_dir / "manifest.json").read_text())

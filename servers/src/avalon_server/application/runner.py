@@ -23,8 +23,8 @@ class BackendRunner:
         os.environ["PYTHONPYCACHEPREFIX"] = str(cache)
         with FileLock(settings.data_dir / "locks/backend.lock"):
             with FileLock(settings.data_dir / "locks/database.lock"):
-                SchemaMigrator(settings.data_dir, settings.root / "sql/migrations").apply()
-            server_dir = settings.root / "servers"
+                SchemaMigrator(settings.data_dir, settings.migrations_dir).apply()
+            server_dir = settings.resolved_server_dir
             uvicorn.run(
                 "avalon_server.application.backend:create_app",
                 factory=True,
@@ -32,9 +32,7 @@ class BackendRunner:
                 port=settings.port,
                 workers=1,
                 reload=reload,
-                reload_dirs=[
-                    str(server_dir / path) for path in ("src", "engine/src", "contracts/src")
-                ]
+                reload_dirs=[str(server_dir / "src")]
                 if reload
                 else None,
             )

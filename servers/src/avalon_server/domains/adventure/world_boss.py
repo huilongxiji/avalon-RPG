@@ -16,7 +16,6 @@ from datetime import date, timedelta
 
 from avalon_contracts.api.game_results import WorldBossResult, WorldBossStatus
 from avalon_engine.battle import build_world_boss, fight
-
 from avalon_server.domains.adventure.models import WorldBossRun
 from avalon_server.domains.adventure.repositories import WorldBossServiceRepository
 

@@ -1,8 +1,9 @@
 """编辑器对动作扩展字段的结构检查；表达式和枚举由规则编译器检查。"""
 
+from pydantic import ValidationError
+
 from avalon_contracts.errors import GameError
 from avalon_contracts.rules.effect import ActionSpec
-from pydantic import ValidationError
 
 FIELDS = {
     "modify_stat": "target scope stat op value rounds",

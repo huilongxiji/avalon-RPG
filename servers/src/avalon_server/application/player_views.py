@@ -13,7 +13,6 @@ if TYPE_CHECKING:
 from dataclasses import asdict
 
 from avalon_contracts.errors import GameError
-
 from avalon_server.domains.players.policies import damage_label
 from avalon_server.domains.rules.views import item_detail
 

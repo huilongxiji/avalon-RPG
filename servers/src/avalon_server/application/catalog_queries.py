@@ -13,7 +13,6 @@ from typing import Any
 
 from avalon_contracts.api.game import RequestBody
 from avalon_contracts.errors import GameError
-
 from avalon_server.application.validation import positive
 from avalon_server.domains.rules.views import item_detail
 

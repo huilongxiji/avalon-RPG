@@ -11,10 +11,10 @@ from collections.abc import Awaitable, Callable
 from contextlib import nullcontext
 from typing import Any
 
-from avalon_contracts.api.game import Operation, RequestBody
-from avalon_contracts.errors import GameError
 from fastapi.encoders import jsonable_encoder
 
+from avalon_contracts.api.game import Operation, RequestBody
+from avalon_contracts.errors import GameError
 from avalon_server.application.context import RequestContext
 from avalon_server.application.repositories import GameApplicationRepository
 

@@ -7,7 +7,6 @@ if TYPE_CHECKING:
     from avalon_server.domains.players.context import GameContext
     from avalon_server.domains.players.tuning import TuningPolicy
 from avalon_contracts.rules.monster import DungeonDef, Encounter, MonsterDef, Reward
-
 from avalon_server.domains.adventure.models import (
     DecomposeInfo,
     DropIndex,

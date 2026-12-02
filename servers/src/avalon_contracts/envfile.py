@@ -1,4 +1,4 @@
-"""读取servers/.env 的小工具（不依赖第三方库）。
+"""读取 servers/.env 的小工具（不依赖第三方库）。
 
 已经存在的环境变量优先，不会被 .env 覆盖。
 """
@@ -10,17 +10,20 @@ from pathlib import Path
 
 
 def find_root(start: Path | None = None) -> Path:
-    """从 start 向上找含 avalon.toml 的目录，作为仓库根目录；找不到就用当前目录。"""
+    """从 start 向上定位项目根目录；兼容单独部署 servers 目录的场景。"""
     here = (start or Path.cwd()).resolve()
     for folder in (here, *here.parents):
-        if (folder / "avalon.toml").is_file():
+        if (folder / "servers" / "pyproject.toml").is_file():
             return folder
+        if (folder / "pyproject.toml").is_file() and (folder / "src" / "avalon_server").is_dir():
+            return folder.parent
     return Path.cwd().resolve()
 
 
 def load_env(path: Path | None = None) -> dict[str, str]:
     """把 .env 里的 KEY=VALUE 写入环境变量（已存在的不覆盖），返回读到的内容。"""
-    env_path = path or (find_root() / "servers" / ".env")
+    root = find_root()
+    env_path = path or (root / "servers" / ".env")
     loaded: dict[str, str] = {}
     if not env_path.is_file():
         return loaded

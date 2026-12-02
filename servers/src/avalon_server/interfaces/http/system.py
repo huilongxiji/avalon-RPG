@@ -2,9 +2,10 @@
 import os
 from datetime import datetime, timezone
 
+from fastapi import APIRouter, Depends, Request
+
 from avalon_contracts.api.system import ServiceState
 from avalon_contracts.common import ApiResponse
-from fastapi import APIRouter, Depends, Request
 
 from .auth import container, current_user, health_access
 

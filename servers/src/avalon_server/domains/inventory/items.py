@@ -26,7 +26,6 @@ from avalon_contracts.api.game_results import (
     SellLine,
     SellResult,
 )
-
 from avalon_server.domains.common.constants import EQUIP_SLOT_LABELS, EQUIP_SLOTS
 from avalon_server.domains.common.transactions import Rollback
 from avalon_server.domains.inventory.policies import _SLOT_ORDER, Row, _bad_count, _clear

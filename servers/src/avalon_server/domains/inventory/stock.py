@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from avalon_server.domains.players.context import GameContext
 from avalon_contracts.rules.prop import PropDef
-
 from avalon_server.domains.inventory.repositories import WarehouseServiceRepository
 
 

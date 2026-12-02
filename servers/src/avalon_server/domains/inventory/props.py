@@ -23,7 +23,6 @@ from avalon_contracts.api.game_results import (
     WarehouseRow,
     WorldShopResult,
 )
-
 from avalon_server.domains.common.constants import (
     DUNGEON_CHARM_EFFECTS,
     ENHANCE_CHARM_EFFECTS,

@@ -41,4 +41,4 @@
 
 `GET /health/live`、`GET /health/ready` 无需鉴权，只返回 `{"ok": true/false}`；未就绪返回 503。详细数据库、规则及任务信息仅通过已鉴权的系统接口获取。
 
-本阶段 `/api/v1/system/services` 只反映当前后端实例。NoneBot、goqbot、Vue 的编排和进程管理将在下一阶段调整。
+`/api/v1/system/services` 只反映当前后端实例。各接入端独立连接本后端服务。

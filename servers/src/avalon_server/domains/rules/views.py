@@ -303,7 +303,7 @@ def item_detail(rules: RuleSet, item_id: int) -> ItemDetail:
     formulas = [ref for ref in (formula_ref(rules, n) for n in names) if ref is not None]
     flows = to_models(rules, item, {k for k in effect_kinds if k}, formula_ref)
     notes = [
-        "强化、淬炼后的属性公式在游戏业务迁移阶段（M4）加入，届时这里会显示 +0 到 +15 的属性预览"
+        "强化与淬炼仅作用于基础属性（生命、攻击、防御、敏捷、法力），按公式 enhance_stat_mult 与设定 temper_cap_pct 计算"
     ]
     return ItemDetail(
         item=item,

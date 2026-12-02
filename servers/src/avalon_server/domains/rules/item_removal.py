@@ -7,7 +7,6 @@ from typing import Any
 
 from avalon_contracts.errors import GameError
 from avalon_engine.data import RuleData
-
 from avalon_server.infrastructure.models.game import (
     Equipped,
     GameAudit,

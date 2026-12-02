@@ -6,7 +6,6 @@ if TYPE_CHECKING:
     from avalon_server.domains.players.state import PlayerState
     from avalon_server.infrastructure.unit_of_work import CoreUnitOfWork
 from avalon_contracts.api.game_results import AdjustResult
-
 from avalon_server.domains.economy.repositories import WalletServiceRepository
 from avalon_server.domains.players.policies import Ok, _bad_amount
 

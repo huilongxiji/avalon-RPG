@@ -7,6 +7,22 @@ import math
 from avalon_contracts.rules.formula import FormulaDef
 from avalon_contracts.rules.setting import SettingDef
 
+BATTLE_DEFAULTS = {
+    "max_rounds": 50,
+    "draw_idle_rounds": 50,
+    "default_crit_dmg": 150,
+    "monster_default_dodge": 5,
+    "percent_stats": {
+        "hp_pct": "hp",
+        "atk_pct": "atk",
+        "defense_pct": "defense",
+        "agi_pct": "agi",
+        "mp_pct": "mp",
+    },
+    "global_effects": ["shatter_rules", "opening_shield", "fire_rules", "magic_crit_mp"],
+    "world_boss": {"hp": 10**12, "atk": 50, "atk_growth_pct": 5},
+}
+
 DEFAULTS = {
     "stamina_per_checkin": 100,
     "stamina_cap": 2000,
@@ -97,6 +113,18 @@ DEFAULTS = {
     "card_daily": {"week": (15, 0, 0), "month": (20, 5, 1), "year": (30, 15, 2)},
     "easter_codes": ["greendragon666"],
 }
+
+BATTLE_LABELS = {
+    "max_rounds": "回合上限",
+    "draw_idle_rounds": "不限回合时连续无伤害判平局回合数",
+    "default_crit_dmg": "默认暴击伤害百分比",
+    "monster_default_dodge": "怪物默认闪避率百分比",
+    "percent_stats": "百分比属性加成映射",
+    "global_effects": "全局生效效果代号列表",
+    "world_boss": "世界 BOSS 基础数值与每回合攻击增长",
+}
+
+ALL_DEFAULTS = {**BATTLE_DEFAULTS, **DEFAULTS}
 
 LABELS = {
     "stamina_per_checkin": "签到基础体力",
@@ -315,6 +343,39 @@ def validate_settings(settings: dict) -> list[str]:
             and merged[low] > merged[high]
         ):
             problems.append(f"设定 {low} 不能大于 {high}")
+    for key in ("max_rounds", "draw_idle_rounds"):
+        if key in settings:
+            v = settings[key]
+            if type(v) is not int or v < 1 or v > 100000:
+                problems.append(f"设定 {key} 必须是 1～100000 的整数")
+    if "default_crit_dmg" in settings:
+        v = settings["default_crit_dmg"]
+        if type(v) not in (int, float) or not math.isfinite(v) or v < 0 or v > 1e6:
+            problems.append("设定 default_crit_dmg 必须是有限非负数")
+    if "monster_default_dodge" in settings:
+        v = settings["monster_default_dodge"]
+        if type(v) not in (int, float) or not math.isfinite(v) or not 0 <= v <= 100:
+            problems.append("设定 monster_default_dodge 必须在 0～100 之间")
+    if "world_boss" in settings:
+        wb = settings["world_boss"]
+        if not isinstance(wb, dict) or any(
+            k not in wb
+            or type(wb[k]) not in (int, float)
+            or not math.isfinite(wb[k])
+            or wb[k] < (1 if k == "hp" else 0)
+            for k in ("hp", "atk", "atk_growth_pct")
+        ):
+            problems.append("设定 world_boss 必须包含有效的 hp（≥1）、atk（≥0）、atk_growth_pct（≥0）")
+    if "global_effects" in settings:
+        ge = settings["global_effects"]
+        if not isinstance(ge, (list, tuple)) or any(not isinstance(x, str) or not x for x in ge):
+            problems.append("设定 global_effects 必须是效果代号列表")
+    if "percent_stats" in settings:
+        ps = settings["percent_stats"]
+        if not isinstance(ps, dict) or any(
+            not isinstance(k, str) or not isinstance(v, str) for k, v in ps.items()
+        ):
+            problems.append("设定 percent_stats 必须是属性代号映射字典")
     return problems
 
 

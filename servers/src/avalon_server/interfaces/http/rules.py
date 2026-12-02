@@ -1,14 +1,14 @@
 """Rule resources: queries, draft editing, publication and structured definitions."""
 from typing import Annotated
 
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, ConfigDict, Field
+
 from avalon_contracts.api.rules_manage import RuleCategory, RuleDelete, RuleWrite
 from avalon_contracts.common import ApiResponse
 from avalon_contracts.rules.formula import FormulaDef
 from avalon_contracts.rules.item import ItemDef
 from avalon_contracts.rules.setting import SettingDef
-from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, ConfigDict, Field
-
 from avalon_server.domains.identity.repository import User
 from avalon_server.domains.identity.service import ROLES
 

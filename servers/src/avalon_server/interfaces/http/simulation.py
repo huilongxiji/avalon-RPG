@@ -1,6 +1,8 @@
 """Simulation routes never access player state; task owners come from verified credentials."""
 from typing import Annotated
 
+from fastapi import APIRouter, Depends, Query, Request
+
 from avalon_contracts.api.sim import (
     SimBattleRequest,
     SimCompareRequest,
@@ -8,8 +10,6 @@ from avalon_contracts.api.sim import (
     SimStatsRequest,
 )
 from avalon_contracts.common import ApiResponse
-from fastapi import APIRouter, Depends, Query, Request
-
 from avalon_server.domains.identity.repository import ServiceIdentity
 
 from .auth import container, require_scope

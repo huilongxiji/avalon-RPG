@@ -1,9 +1,10 @@
 """Authenticated website access to the statistics read model."""
 from typing import Annotated
 
+from fastapi import APIRouter, Depends, Query, Request
+
 from avalon_contracts.api.stats import StatsFilter, StatsKind
 from avalon_contracts.common import ApiResponse
-from fastapi import APIRouter, Depends, Query, Request
 
 from .auth import container, current_user
 

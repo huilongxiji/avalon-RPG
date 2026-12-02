@@ -9,7 +9,6 @@ if TYPE_CHECKING:
 from dataclasses import replace
 
 from avalon_engine.battle import FighterSpec, build_player
-
 from avalon_server.domains.common.constants import EQUIP_SLOTS
 from avalon_server.domains.players.models import Worn
 from avalon_server.domains.players.policies import _CHAR_STATS

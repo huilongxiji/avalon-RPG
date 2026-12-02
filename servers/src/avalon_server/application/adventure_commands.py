@@ -15,7 +15,6 @@ from typing import Any
 
 from avalon_contracts.api.game import RequestBody
 from avalon_contracts.errors import GameError
-
 from avalon_server.application.player_views import PlayerViews
 from avalon_server.application.validation import checked, positive
 

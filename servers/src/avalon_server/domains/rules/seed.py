@@ -4,8 +4,9 @@ import hashlib
 import json
 from pathlib import Path
 
-from avalon_engine.data import RuleData
 from pydantic import TypeAdapter
+
+from avalon_engine.data import RuleData
 
 
 class RuleSeed:

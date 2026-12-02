@@ -18,7 +18,6 @@ from typing import Any
 
 from avalon_contracts.api.game import AdminAction, RequestBody
 from avalon_contracts.errors import GameError
-
 from avalon_server.application.validation import checked, positive, slot_of
 from avalon_server.domains.inventory.policies import FRAGMENT_NAME
 from avalon_server.domains.players.policies import FEATURE_LABEL

@@ -7,7 +7,6 @@ if TYPE_CHECKING:
     from avalon_server.infrastructure.unit_of_work import CoreUnitOfWork
 from avalon_contracts.api.stats import StatsFilter, StatsKind
 from avalon_contracts.errors import GameError
-
 from avalon_server.domains.statistics.repositories import StatisticsServiceRepository
 
 

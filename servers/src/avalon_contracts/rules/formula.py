@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-# 战斗内核会用到的公式。规则库里必须都有（默认值与旧版代码一致，见 avalon_server.domains.rules.builtin）。
+# 战斗内核会用到的公式。规则库里必须都有（默认值与旧版代码一致，见 avalon_engine.builtin）。
 BATTLE_FORMULAS: dict[str, str] = {
     "def_after_pen": "穿透后的有效防御",
     "physical_mitigation": "物理减伤系数",

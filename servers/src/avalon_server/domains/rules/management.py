@@ -9,6 +9,8 @@ import re
 from dataclasses import replace
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
 from avalon_contracts.api.rules_manage import (
     RuleCategory,
     RuleDelete,
@@ -31,7 +33,6 @@ from avalon_contracts.rules.prop import PropDef, RecipeDef
 from avalon_contracts.rules.stack import StackDef
 from avalon_engine.data import RuleData
 from avalon_engine.ruleset import IMPLEMENTED_ACTIONS, IMPLEMENTED_TRIGGERS
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .action_fields import check_action
 from .comparison import CATEGORY_LABELS

@@ -16,7 +16,6 @@ from avalon_contracts.rules.setting import SettingDef
 from avalon_contracts.rules.version import DiffEntry, RuleVersionInfo, ValidateResult
 from avalon_engine.data import RuleData
 from avalon_engine.ruleset import RuleError, RuleSet
-
 from avalon_server.infrastructure.models.rules import RuleVersion
 
 from .comparison import diff
@@ -293,9 +292,9 @@ class RuleEditor:
     @atomic_edit
     async def save_setting(self, key: str, setting: SettingDef, *, actor: str) -> SettingDef:
         """只修改已定义的游戏设定，整个草稿通过校验才保存。"""
-        from avalon_engine.game_defaults import DEFAULTS
+        from avalon_engine.game_defaults import ALL_DEFAULTS
 
-        if key not in DEFAULTS or setting.key != key:
+        if key not in ALL_DEFAULTS or setting.key != key:
             raise GameError("invalid", "只能修改已有的游戏设定，不能更改代号")
         (row, data, _) = await self.draft()
         old = next((s for s in data.settings if s.key == key), None)
@@ -315,14 +314,14 @@ class RuleEditor:
     @atomic_edit
     async def save_settings(self, changes: list[SettingDef], *, actor: str) -> list[SettingDef]:
         """年卡表单一次提交全部字段，一起校验和保存。"""
-        from avalon_engine.game_defaults import DEFAULTS
+        from avalon_engine.game_defaults import ALL_DEFAULTS
 
         keys = {s.key for s in changes}
         if (
             not changes
-            or len(changes) > len(DEFAULTS)
+            or len(changes) > len(ALL_DEFAULTS)
             or len(keys) != len(changes)
-            or (not keys <= DEFAULTS.keys())
+            or (not keys <= ALL_DEFAULTS.keys())
         ):
             raise GameError("invalid", "设定不能为空、重复或包含未知代号")
         (row, data, _) = await self.draft()

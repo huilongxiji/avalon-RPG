@@ -17,7 +17,6 @@ from avalon_contracts.rules.stack import StackDef
 from avalon_contracts.rules.stat import StatDef
 from avalon_engine.data import RuleData
 from avalon_engine.ruleset import RuleSet
-
 from avalon_server.infrastructure.models.rules import (
     DungeonRow,
     EffectRow,

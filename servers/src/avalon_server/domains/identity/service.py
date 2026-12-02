@@ -10,7 +10,6 @@ from collections import OrderedDict, deque
 from datetime import datetime, timedelta, timezone
 
 from avalon_contracts.errors import GameError
-
 from avalon_server.application.context import RequestContext
 
 from .passwords import hash_password, verify_password

@@ -16,7 +16,6 @@ from dataclasses import replace
 
 from avalon_contracts.rules.monster import DungeonDef, MonsterDef
 from avalon_engine.battle import build_monster, fight
-
 from avalon_server.domains.adventure.models import TowerRun
 from avalon_server.domains.adventure.repositories import TowerServiceRepository
 

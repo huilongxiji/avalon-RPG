@@ -4,14 +4,15 @@ from __future__ import annotations
 import logging
 from typing import Annotated
 
-from avalon_contracts.common import ApiResponse
-from avalon_contracts.errors import GameError
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
+from avalon_contracts.common import ApiResponse
+from avalon_contracts.errors import GameError
 from avalon_server.domains.identity.repository import User
 
 from . import accounts, game, rules, simulation, statistics, system, websockets
@@ -51,6 +52,23 @@ def create_http_app(container, lifespan=None) -> FastAPI:
     app = FastAPI(title='阿瓦隆 API', version='1.0.0', lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None)
     app.state.container = container
+    cors_origins = getattr(container.settings, 'cors_origins', ())
+    if cors_origins:
+        wildcard = '*' in cors_origins
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=[] if wildcard else list(cors_origins),
+            allow_origin_regex=r'https?://.*' if wildcard else None,
+            allow_credentials=True,
+            allow_methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+            allow_headers=[
+                'Content-Type',
+                'X-Avalon-Client',
+                'X-CSRF-Token',
+                'X-Avalon-Session',
+                'X-Avalon-Session-Mode',
+            ],
+        )
 
     @app.middleware('http')
     async def website_headers(request: Request, call_next):

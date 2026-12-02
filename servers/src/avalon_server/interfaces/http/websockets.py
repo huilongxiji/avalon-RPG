@@ -1,13 +1,12 @@
 """Direct event subscriptions and continuously authorized simulation progress."""
 import asyncio
 
-from avalon_contracts.common import ApiResponse
-from avalon_contracts.errors import GameError
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from avalon_server.domains.identity.service import COOKIE_NAME
+from avalon_contracts.common import ApiResponse
+from avalon_contracts.errors import GameError
 
-from .auth import check_origin, container
+from .auth import check_origin, container, session_token
 
 router = APIRouter()
 
@@ -15,7 +14,7 @@ router = APIRouter()
 @router.websocket('/ws/live')
 async def live(ws: WebSocket) -> None:
     identity, events = container(ws).identity, container(ws).events
-    token = ws.cookies.get(COOKIE_NAME, '')
+    token = session_token(ws)
     try:
         check_origin(ws)
         await identity.session(token)

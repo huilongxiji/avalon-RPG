@@ -15,7 +15,6 @@ from avalon_contracts.errors import GameError
 from avalon_contracts.rules.item import ItemDef
 from avalon_contracts.rules.prop import PropDef
 from avalon_engine.ruleset import RuleSet
-
 from avalon_server.domains.common.constants import EQUIP_SLOTS
 from avalon_server.domains.players.models import RuleIndex
 

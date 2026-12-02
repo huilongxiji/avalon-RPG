@@ -18,10 +18,6 @@ dist/
 !*.example
 !bot/nonebot/.env
 
-# goqbot 由使用者按平台提供；仅提交说明，不提交程序、配置或本地文件
-/bot/goqbot/*
-!/bot/goqbot/README.md
-
 # 本地数据库及事务辅助文件
 *.db
 *.db-*
@@ -35,7 +31,7 @@ dist/
 !/data/.gitkeep
 
 # 本机账号配置 SQL，可能包含账号及密码哈希
-/sql/local/
+/servers/sql/local/
 
 # 前端工具依赖
 node_modules/

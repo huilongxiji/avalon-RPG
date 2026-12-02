@@ -3,10 +3,11 @@
 import hashlib
 import json
 
+from pydantic import TypeAdapter
+
 from avalon_contracts.errors import GameError
 from avalon_engine.data import RuleData
 from avalon_engine.ruleset import RuleError
-from pydantic import TypeAdapter
 
 DATA = TypeAdapter(RuleData)
 

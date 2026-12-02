@@ -2,13 +2,6 @@ version = 1
 revision = 5
 requires-python = "==3.12.*"
 
-[manifest]
-members = [
-    "avalon-contracts",
-    "avalon-engine",
-    "avalon-server",
-]
-
 [[package]]
 name = "aiosqlite"
 version = "0.22.1"
@@ -50,35 +43,12 @@ wheels = [
 ]
 
 [[package]]
-name = "avalon-contracts"
-version = "0.1.0"
-source = { editable = "contracts" }
-dependencies = [
-    { name = "pydantic" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "pydantic", specifier = ">=2.7" }]
-
-[[package]]
-name = "avalon-engine"
-version = "0.1.0"
-source = { editable = "engine" }
-dependencies = [
-    { name = "avalon-contracts" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "avalon-contracts", editable = "contracts" }]
-
-[[package]]
 name = "avalon-server"
 version = "0.2.0"
 source = { editable = "." }
 dependencies = [
-    { name = "avalon-contracts" },
-    { name = "avalon-engine" },
     { name = "fastapi" },
+    { name = "pydantic" },
     { name = "tortoise-orm" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -91,9 +61,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "avalon-contracts", editable = "contracts" },
-    { name = "avalon-engine", editable = "engine" },
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "pydantic", specifier = ">=2.7" },
     { name = "tortoise-orm", specifier = ">=1.1" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
 ]

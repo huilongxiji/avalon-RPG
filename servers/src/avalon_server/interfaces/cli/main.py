@@ -21,7 +21,7 @@ from ...infrastructure.unit_of_work import CoreUnitOfWork
 class MaintenanceCommands:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
-        self.migrations = SchemaMigrator(settings.data_dir, settings.root / "sql/migrations")
+        self.migrations = SchemaMigrator(settings.data_dir, settings.migrations_dir)
 
     async def identity(self, command: str, username: str, password: str) -> None:
         from ...domains.identity.repository import IdentityRepository
@@ -46,7 +46,7 @@ class MaintenanceCommands:
         await database.open()
         try:
             seed = RuleSeed(
-                self.settings.root / "servers/resources/rules", RuleRepository(CoreUnitOfWork())
+                self.settings.rules_dir, RuleRepository(CoreUnitOfWork())
             )
             version = await seed.initialize()
             print(f"当前规则版本：{version}（已有规则不会被覆盖）")
@@ -114,9 +114,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         from pathlib import Path
 
-        root = Path(__file__).resolve().parents[5]
-        EnvironmentFile(root / "servers").prepare()
-        settings = Settings.load(root)
+        server_dir = Path(__file__).resolve().parents[4]
+        EnvironmentFile(server_dir).prepare()
+        settings = Settings.load(server_dir.parent, server_dir=server_dir)
         if args.command in (None, "serve"):
             return BackendRunner(settings).run(reload=args.reload)
         if args.reload:

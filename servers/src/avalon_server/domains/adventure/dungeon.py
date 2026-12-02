@@ -21,7 +21,6 @@ from typing import Any
 from avalon_contracts.api.game_results import DropGrant, DungeonRewardResult
 from avalon_contracts.rules.monster import DungeonDef, MonsterDef
 from avalon_engine.battle import FighterSpec, build_monster, fight
-
 from avalon_server.domains.adventure.models import DungeonRun
 from avalon_server.domains.adventure.policies import (
     _gem_pct,

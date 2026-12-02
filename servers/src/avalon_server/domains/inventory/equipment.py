@@ -9,7 +9,7 @@ import math
 from collections.abc import Callable
 
 from avalon_contracts.rules.item import ItemDef
-
+from avalon_engine.equipment import item_stats_at as engine_item_stats_at
 from avalon_server.domains.common.constants import BASIC_STAT_KEYS
 
 
@@ -105,7 +105,7 @@ class EquipmentPolicy:
         return 0
 
     def item_stats_at(self, item: ItemDef, level: int, temper: int = 0) -> dict[str, int]:
-        return {key: self.stat_at(value, key, level, temper) for (key, value) in item.stats.items()}
+        return engine_item_stats_at(item, level, temper, self.context.rules())
 
     def temper_baseline_level(self, dungeon_id: int, crafted: bool) -> int:
         return (

@@ -11,7 +11,6 @@ from datetime import date, timedelta
 
 from avalon_contracts.api.game_results import Account as AccountView
 from avalon_contracts.api.game_results import AdjustResult, ExpResult, Panel, UserRow
-
 from avalon_server.domains.common.constants import EQUIP_SLOTS
 from avalon_server.domains.players.policies import _CARD_KIND_BONUS, Ok, _bad_amount
 from avalon_server.domains.players.repositories import PlayerServiceRepository

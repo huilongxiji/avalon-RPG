@@ -13,7 +13,6 @@ if TYPE_CHECKING:
 from collections.abc import Callable
 
 from avalon_contracts.api.game_results import MarketListingView, MarketOpResult
-
 from avalon_server.domains.common.transactions import Rollback
 from avalon_server.domains.economy.repositories import MarketServiceRepository
 
