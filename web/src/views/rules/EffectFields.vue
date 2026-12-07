@@ -111,6 +111,14 @@ async function onFormulaCreated() {
   <el-form-item label="效果展示描述（可用 {参数名} 自动代入下方参数数值）">
     <el-input v-model="form.desc" type="textarea" :rows="2" placeholder="如：普通攻击命中后额外造成 {pct}% 攻击力的法术伤害" />
   </el-form-item>
+  <el-form-item label="生效条件（可选；不满足时整个效果不启用，面板和装备说明也不显示）">
+    <el-input
+      :model-value="(form.when as string | undefined) ?? ''"
+      :maxlength="500"
+      placeholder="如 weapon.id == 138 or weapon.id == 181；只能用 weapon、pieces 和本效果参数，留空表示总是生效"
+      @update:model-value="(v: string) => optional(form, 'when', v.trim())"
+    />
+  </el-form-item>
 
   <h3>数值参数 <small>配置可调常量，在描述里写 {参数名}、在表达式里直接写 参数名</small></h3>
   <div v-for="(value, key) in form.params" :key="key" class="inline">
