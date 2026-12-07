@@ -259,6 +259,22 @@ class RuleSet:
             )
         )
 
+    def shown_effects(
+        self, effect_ids: Iterable[str], weapon: Mapping[str, Any] | None = None, pieces: int = 1
+    ) -> list[str]:
+        """说明里显示哪些效果。weapon 给出时（身上的装备、某把武器）只列生效的；
+        不针对具体武器时（装备或套装的图鉴）列出全部按条件区分的效果，
+        但不列只有说明、没有加成和触发的兜底效果（例如“根据武器种类提供对应套装效果”）。"""
+        known = [e for e in effect_ids if e in self.effects]
+        if weapon is not None:
+            return [e for e in known if self.effect_applies(e, weapon, pieces)]
+        if not any(self.effects[e].when is not None for e in known):
+            return known
+        return [
+            e for e in known
+            if self.effects[e].statics or self.effects[e].auras or self.effects[e].triggers
+        ]
+
     @property
     def global_effects(self) -> tuple[str, ...]:
         return tuple(self.settings.get("global_effects") or ())

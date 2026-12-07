@@ -306,9 +306,7 @@ def item_detail(rules: RuleSet, item_id: int) -> ItemDetail:
         for tier in spec.tiers:
             details = [
                 effect_detail(rules, rules.effects[e].definition)
-                for e in tier.effects
-                if e in rules.effects
-                and (weapon is None or rules.effect_applies(e, weapon, tier.pieces))
+                for e in rules.shown_effects(tier.effects, weapon, tier.pieces)
             ]
             tiers.append(TierDetail(pieces=tier.pieces, effects=details))
             for detail in details:

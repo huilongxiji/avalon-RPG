@@ -94,8 +94,7 @@ class PlayerViews:
                         "active": count >= t.pieces,
                         "descriptions": [
                             rules.effects[e].desc
-                            for e in t.effects
-                            if e in rules.effects and rules.effect_applies(e, weapon, count)
+                            for e in rules.shown_effects(t.effects, weapon, count)
                         ],
                     }
                     for t in self.context.rules().sets[name].tiers
