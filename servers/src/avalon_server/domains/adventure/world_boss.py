@@ -131,43 +131,58 @@ class WorldBossService:
         return [(r.player_id, int(r.damage)) for r in rows]
 
     async def world_boss_settle_if_due(self) -> str | None:
-        """结算排名奖励：21:00 后结算当天，21:00 前补结算前一天；已结算过的不重复。返回结算的日期。"""
+        """结算排名奖励：结算截止日及之前所有尚未结算的历史伤害排行；已结算过的不重复。返回最新结算的日期。"""
         async with self.uow.transaction():
             if self.runtime.get() is None:
                 return None
-            day = (
+            cutoff_day = (
                 self.context.today()
                 if self.context.local_now().hour >= self.tuning.value("world_boss_settle_hour")
                 else self.context.today() - timedelta(days=1)
             )
-            done = await self.repository.world_boss_settle.get_or_none(day=day)
-            if done is not None and done.done:
-                return None
-            ranked = await self.repository.world_boss_damage.filter(day=day, damage__gt=0).order_by(
-                "-damage", "player_id"
+            damage_days = set(
+                await self.repository.world_boss_damage.filter(
+                    day__lte=cutoff_day, damage__gt=0
+                )
+                .distinct()
+                .values_list("day", flat=True)
             )
-            with self.ledger.operation(
-                "world_boss_settle", "system", "world_boss_settle:" + day.isoformat()
-            ):
-                for position, row in enumerate(ranked, start=1):
-                    owner = row.player_id
-                    if not await self.repository.player.exists(openid=owner):
-                        continue
-                    coins = next(
-                        (
-                            c
-                            for (cap, c) in self.tuning.value("world_boss_reward_tiers")
-                            if position <= cap
-                        ),
-                        self.tuning.value("world_boss_participation_coins"),
-                    )
-                    await self.wallet.credit_world_coins(owner, coins)
-            if done is None:
-                await self.repository.world_boss_settle.create(day=day, done=True)
-            else:
-                done.done = True
-                await self.repository.save(done, update_fields=["done"])
-        return day.isoformat()
+            candidate_days = sorted(damage_days | {cutoff_day})
+            settled_days = set(
+                await self.repository.world_boss_settle.filter(
+                    day__in=candidate_days, done=True
+                ).values_list("day", flat=True)
+            )
+            due_days = [d for d in candidate_days if d not in settled_days]
+            if not due_days:
+                return None
+            for day in due_days:
+                ranked = await self.repository.world_boss_damage.filter(
+                    day=day, damage__gt=0
+                ).order_by("-damage", "player_id")
+                with self.ledger.operation(
+                    "world_boss_settle", "system", "world_boss_settle:" + day.isoformat()
+                ):
+                    for position, row in enumerate(ranked, start=1):
+                        owner = row.player_id
+                        if not await self.repository.player.exists(openid=owner):
+                            continue
+                        coins = next(
+                            (
+                                c
+                                for (cap, c) in self.tuning.value("world_boss_reward_tiers")
+                                if position <= cap
+                            ),
+                            self.tuning.value("world_boss_participation_coins"),
+                        )
+                        await self.wallet.credit_world_coins(owner, coins)
+                existing = await self.repository.world_boss_settle.get_or_none(day=day)
+                if existing is None:
+                    await self.repository.world_boss_settle.create(day=day, done=True)
+                else:
+                    existing.done = True
+                    await self.repository.save(existing, update_fields=["done"])
+        return due_days[-1].isoformat()
 
     async def challenge(self, openid: str, *, superuser: bool = False) -> WorldBossRun:
         async with self.uow.transaction():

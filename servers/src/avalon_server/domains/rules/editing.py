@@ -3,19 +3,29 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
+from datetime import datetime, timezone
 from functools import wraps
 from typing import Any
+
+from tortoise import connections
 
 from avalon_contracts.errors import GameError
 from avalon_contracts.events import RULES_ACTIVATED, Event
 from avalon_contracts.rules.formula import REQUIRED_FORMULAS, FormulaDef
 from avalon_contracts.rules.item import ItemDef
+from avalon_contracts.rules.prop import RecipeInput
 from avalon_contracts.rules.setting import SettingDef
 from avalon_contracts.rules.version import DiffEntry, RuleVersionInfo, ValidateResult
 from avalon_engine.data import RuleData
 from avalon_engine.ruleset import RuleError, RuleSet
+from avalon_server.infrastructure.models.game import (
+    BagExpand,
+    Equipped,
+    InventoryItem,
+    RuntimeOverride,
+)
 from avalon_server.infrastructure.models.rules import RuleVersion
 
 from .comparison import diff
@@ -49,6 +59,74 @@ def info(row: RuleVersion) -> RuleVersionInfo:
 def _dump(obj: Any) -> Any:
     return (
         obj.model_dump(mode="json", by_alias=True, exclude_none=True) if obj is not None else None
+    )
+
+
+def _cascade_item_rename(
+    data: RuleData, old_name: str, new_name: str
+) -> tuple[RuleData, list[str]]:
+    """当装备改名时，同步刷新怪物掉落、归属装备与合成配方中的装备名称引用。"""
+    changed_categories: list[str] = []
+
+    monsters_changed = False
+    new_monsters = []
+    for m in data.monsters:
+        rewards = [
+            r.model_copy(update={"name": new_name}) if r.name == old_name else r for r in m.rewards
+        ]
+        info_rewards = [new_name if n == old_name else n for n in m.info_rewards]
+        if rewards != m.rewards or info_rewards != m.info_rewards:
+            monsters_changed = True
+            new_monsters.append(m.model_copy(update={"rewards": rewards, "info_rewards": info_rewards}))
+        else:
+            new_monsters.append(m)
+    if monsters_changed:
+        changed_categories.append("monsters")
+
+    recipes_changed = False
+    new_recipes = []
+    for r in data.recipes:
+        out = new_name if r.output == old_name else r.output
+        ins = [
+            RecipeInput(name=new_name, quantity=i.quantity) if i.name == old_name else i
+            for i in r.inputs
+        ]
+        if out != r.output or ins != r.inputs:
+            recipes_changed = True
+            new_recipes.append(r.model_copy(update={"output": out, "inputs": ins}))
+        else:
+            new_recipes.append(r)
+    if recipes_changed:
+        changed_categories.append("recipes")
+
+    prop_names = {p.name for p in data.props}
+    prop_recipes_changed = False
+    new_prop_recipes = list(data.prop_recipes)
+    if old_name not in prop_names:
+        updated_pr = []
+        for r in data.prop_recipes:
+            out = new_name if r.output == old_name else r.output
+            ins = [
+                RecipeInput(name=new_name, quantity=i.quantity) if i.name == old_name else i
+                for i in r.inputs
+            ]
+            if out != r.output or ins != r.inputs:
+                prop_recipes_changed = True
+                updated_pr.append(r.model_copy(update={"output": out, "inputs": ins}))
+            else:
+                updated_pr.append(r)
+        new_prop_recipes = updated_pr
+    if prop_recipes_changed:
+        changed_categories.append("prop_recipes")
+
+    return (
+        replace(
+            data,
+            monsters=new_monsters,
+            recipes=new_recipes,
+            prop_recipes=new_prop_recipes,
+        ),
+        changed_categories,
     )
 
 
@@ -119,6 +197,7 @@ class RuleEditor:
         before: Any = None,
         after: Any = None,
         purge_from: RuleData | None = None,
+        db_hook: Callable[[], Awaitable[None]] | None = None,
     ) -> RuleSet:
         """业务与引擎完整编译通过后，原子替换生效版本的对应表、写入审计并立即刷新在线运行时。"""
         from .management import validate as validate_business
@@ -130,6 +209,8 @@ class RuleEditor:
                 await self.item_removal.purge_removed_items(
                     purge_from, data, version_id=row.id, actor=actor
                 )
+            if db_hook is not None:
+                await db_hook()
             await self.repository.replace_rows(row.id, data, only)
             await self.repository.audit(
                 version=row,
@@ -173,33 +254,116 @@ class RuleEditor:
 
     @atomic_edit
     async def save_item(self, item_id: int | None, item: ItemDef, *, actor: str) -> ItemDef:
-        """独立新建或修改单件装备，立即生效。"""
+        """独立新建或修改单件装备，先完成全部重名与编译校验后再分配编号，并同步处理改名与改部位联动。"""
+        from .management import validate as validate_business
+
+        name = item.name.strip()
+        if not name or len(name) > 64 or "/" in name:
+            raise GameError("invalid", "装备名称须为 1～64 个字符，且不能包含斜杠")
+
         (row, data, _) = await self.active()
-        items = list(data.items)
+        if any(i.name == name and i.id != item_id for i in data.items):
+            raise GameError("rules_conflict", f"装备名称「{name}」已被使用，请更换名称")
+
+        cleaned_stats = {k: v for (k, v) in item.stats.items() if v}
+        item = item.model_copy(update={"name": name, "stats": cleaned_stats})
+
         if item_id is None:
-            item = item.model_copy(update={"id": await self.item_ids.next_item_id()})
-            items.append(item)
-            (before, action) = (None, "create_item")
-        else:
-            index = next((n for (n, i) in enumerate(items) if i.id == item_id), None)
-            if index is None:
-                raise GameError("not_found", f"没有编号为 {item_id} 的装备")
-            (before, action) = (_dump(items[index]), "edit_item")
-            item = item.model_copy(update={"id": item_id})
-            items[index] = item
-        item = item.model_copy(update={"stats": {k: v for (k, v) in item.stats.items() if v}})
-        items = [item if i.id == item.id else i for i in items]
+            # 先使用临时占位编号执行完整业务与引擎编译检查，校验不通过时绝不消耗真实装备编号
+            placeholder_id = max((i.id for i in data.items), default=0) + 1
+            probe_item = item.model_copy(update={"id": placeholder_id})
+            probe_data = replace(data, items=[*data.items, probe_item])
+            validate_business(probe_data)
+            compile_rules(probe_data, row.id)
+
+            real_id = await self.item_ids.next_item_id()
+            item = item.model_copy(update={"id": real_id})
+            await self.commit_live(
+                row,
+                replace(data, items=[*data.items, item]),
+                ["items"],
+                actor=actor,
+                action="create_item",
+                target=f"装备 {item.id} {item.name}",
+                before=None,
+                after=_dump(item),
+            )
+            return item
+
+        items = list(data.items)
+        index = next((n for (n, i) in enumerate(items) if i.id == item_id), None)
+        if index is None:
+            raise GameError("not_found", f"没有编号为 {item_id} 的装备")
+        old = items[index]
+        before = _dump(old)
+        item = item.model_copy(update={"id": item_id})
+        items[index] = item
+        candidate = replace(data, items=items)
+        categories = ["items"]
+
+        if old.name != item.name:
+            (candidate, extra_cats) = _cascade_item_rename(candidate, old.name, item.name)
+            for c in extra_cats:
+                if c not in categories:
+                    categories.append(c)
+
+        async def _sync_ownership() -> None:
+            if old.name != item.name:
+                await connections.get("core").execute_query(
+                    'UPDATE "sponsor_gems" SET "name" = ?, "item_id" = ? WHERE "item_id" = ? OR "name" = ?',
+                    [item.name, item_id, item_id, old.name],
+                )
+                await BagExpand.filter(gem_name=old.name).update(gem_name=item.name)
+                fest = await RuntimeOverride.get_or_none(key="festival")
+                if fest and isinstance(fest.value, dict) and fest.value.get("name") == old.name:
+                    fest.value = {**fest.value, "name": item.name}
+                    await fest.save(update_fields=["value", "updated_at"])
+
+            if old.slot != item.slot:
+                mismatched = await Equipped.filter(item_id=item_id).exclude(slot=item.slot)
+                now = datetime.now(timezone.utc)
+                for worn in mismatched:
+                    held = await InventoryItem.get_or_none(
+                        player_id=worn.player_id,
+                        item_id=item_id,
+                        enhance=worn.enhance,
+                        temper=worn.temper,
+                    )
+                    if held is None:
+                        await InventoryItem.create(
+                            player_id=worn.player_id,
+                            item_id=item_id,
+                            enhance=worn.enhance,
+                            temper=worn.temper,
+                            quantity=1,
+                            acquired_at=now,
+                        )
+                    else:
+                        held.quantity += 1
+                        await held.save(update_fields=["quantity"])
+                    worn.item_id = None
+                    worn.enhance = 0
+                    worn.temper = 0
+                    await worn.save(update_fields=["item_id", "enhance", "temper"])
+
         await self.commit_live(
             row,
-            replace(data, items=items),
-            ["items"],
+            candidate,
+            categories,
             actor=actor,
-            action=action,
+            action="edit_item",
             target=f"装备 {item.id} {item.name}",
             before=before,
             after=_dump(item),
+            db_hook=_sync_ownership,
         )
         return item
+
+    @atomic_edit
+    async def add_sponsor_gem_item(self, name: str, *, actor: str = "定制宝石") -> ItemDef:
+        """原地向当前生效规则写入定制宝石定义，不再每发一颗宝石归档生成新规则版本。"""
+        gem_def = ItemDef(id=0, name=name.strip(), slot="gem", price=0, sponsor=True)
+        return await self.save_item(None, gem_def, actor=actor)
 
     @atomic_edit
     async def delete_item(self, item_id: int, *, actor: str) -> None:
@@ -353,14 +517,15 @@ class RuleEditor:
     ) -> int:
         (row, current_data, _) = await self.active()
         data = mutate(current_data)
-        compile_rules(data, None)
-        version_id = await self.repository.save_version(
-            data, actor=actor, note=note, activate=True, parent_id=row.id
+        await self.commit_live(
+            row,
+            data,
+            ["items"],
+            actor=actor,
+            action="apply_live",
+            target=note,
         )
-        self.forget_cache()
-        await self.runtime.reload()
-        self.notify_change(RULES_ACTIVATED, version_id=version_id)
-        return version_id
+        return row.id
 
     @atomic_edit
     async def draft_diff(self) -> list[DiffEntry]:

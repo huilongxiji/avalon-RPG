@@ -202,10 +202,24 @@ class EnhancementService:
                     error="empty" if await self.players.user_exists(openid) else "no_user",
                     slot=slot,
                 )
-            (_, level, _) = worn
+            (name, level, _) = worn
+            if slot == "gem":
+                return EnhanceResult(ok=False, error="not_enhanceable", slot=slot, name=name)
             target = level + 1 if target is None else target
             if target <= level:
                 return EnhanceResult(ok=False, error="bad_qty", slot=slot, old_level=level)
+            planned_total = sum(self.equipment.enhance_cost_to(level, target))
+            balance = int((await self.state.wallet(openid)).coins)
+            if balance < planned_total:
+                return EnhanceResult(
+                    ok=False,
+                    error="no_coins",
+                    slot=slot,
+                    name=name,
+                    old_level=level,
+                    cost=planned_total,
+                    coins=balance,
+                )
             charms = await self.props.peek_prop_buffs(openid, ENHANCE_CHARM_EFFECTS)
             bless = charms.get("enhance_bless", (0, ""))[0]
             protect = charms.get("enhance_protect", (0, ""))[0]

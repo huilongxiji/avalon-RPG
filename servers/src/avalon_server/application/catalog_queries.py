@@ -128,7 +128,7 @@ class CatalogQueries:
                         "name": box.name,
                         "dungeon": d.name,
                         "price": box.value,
-                        "level": d.id * 5 + 2,
+                        "level": self.catalog.dungeon_unlock_level(d.id),
                     }
                 )
         wallet = await self.players.get_panel(openid)

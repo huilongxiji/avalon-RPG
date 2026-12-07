@@ -390,15 +390,18 @@ class PropService:
                         {
                             "enhance_bless": f"下次强化成功率+{amount}%",
                             "enhance_protect": f"下次强化失败返还{amount}%代币",
-                            "enhance_miracle": f"下次强化{found.amount}%概率额外升1级",
+                            "enhance_miracle": f"下次强化{min(100, amount)}%概率额外升1级",
                         }[effect]
                     )
                 if effect == "dungeon_lure":
                     kind = LURE_KINDS.get(choice.strip())
                     if kind is None:
                         raise fail("need_kind")
+                    if quantity > 1:
+                        await self.stock.add_warehouse(openid, found.id, quantity - 1)
                     await self._set_buff(openid, effect, 1, kind)
-                    return ok(f"下次副本挑战强制遇到{choice.strip()}")
+                    suffix = "（单次仅消耗1张，其余已退回）" if quantity > 1 else ""
+                    return ok(f"下次副本挑战强制遇到{choice.strip()}{suffix}", 1)
                 if effect == "dungeon_cross":
                     if not choice.strip():
                         raise fail("need_monster")
@@ -407,10 +410,16 @@ class PropService:
                         raise fail("bad_monster")
                     if self.catalog.cross_dungeon_for(m.id, player.level) is None:
                         raise fail("locked")
-                    return ok(f"已选择怪物 {m.name}")
+                    if quantity > 1:
+                        await self.stock.add_warehouse(openid, found.id, quantity - 1)
+                    suffix = "（单次仅消耗1张，其余已退回）" if quantity > 1 else ""
+                    return ok(f"已选择怪物 {m.name}{suffix}", 1)
                 if effect in DUNGEON_CHARM_EFFECTS:
+                    if quantity > 1:
+                        await self.stock.add_warehouse(openid, found.id, quantity - 1)
                     await self._set_buff(openid, effect, found.amount)
-                    return ok("已生效，将在下次副本挑战时消耗")
+                    suffix = "（单次仅消耗1张，其余已退回）" if quantity > 1 else ""
+                    return ok(f"已生效，将在下次副本挑战时消耗{suffix}", 1)
                 amount = found.amount * quantity
                 if effect == "stamina":
                     current = min(self.tuning.value("stamina_cap"), player.stamina + amount)
@@ -553,8 +562,9 @@ class PropService:
         player = await self.state.get_player(openid)
         if player is None:
             return BuyResult(ok=False, error="no_user")
-        if player.level < d.id * 5 + 2:
-            return BuyResult(ok=False, error="level", name=str(d.id * 5 + 2))
+        unlock_lv = self.catalog.dungeon_unlock_level(d.id)
+        if player.level < unlock_lv:
+            return BuyResult(ok=False, error="level", name=str(unlock_lv))
         box = self.find_gift_box(d.name)
         if box is None:
             return BuyResult(ok=False, error="no_box")

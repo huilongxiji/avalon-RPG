@@ -28,5 +28,5 @@ class StatisticsService:
 
     async def query(self, kind: StatsKind, f: StatsFilter) -> dict:
         (start, end) = self.dates(f)
-        async with self.uow.transaction(), self.repository.transaction():
-            return await self.repository.query(kind, f, start, end)
+        # 统计查询仅对 stats.db 和 WAL 模式下的 core.db 执行无锁只读查询，绝不占用 CoreUnitOfWork 全局写锁。
+        return await self.repository.query(kind, f, start, end)

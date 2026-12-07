@@ -9,6 +9,7 @@ import hashlib
 import json
 from collections.abc import Awaitable, Callable
 from contextlib import nullcontext
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi.encoders import jsonable_encoder
@@ -105,6 +106,8 @@ class GameApplication:
                     },
                 )
             if write and request_id:
+                cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+                await self.repository.command_receipt.filter(created_at__lt=cutoff).delete()
                 await self.repository.command_receipt.create(
                     key=key, fingerprint=fingerprint, result=data
                 )

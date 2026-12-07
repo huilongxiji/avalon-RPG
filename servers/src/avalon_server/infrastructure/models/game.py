@@ -195,6 +195,7 @@ class SponsorGem(Model):
     """定制宝石的功能开关与计数。"""
 
     name = fields.CharField(max_length=128, primary_key=True)
+    item_id = fields.IntField(null=True, db_index=True)
     player = fields.ForeignKeyField(
         "core.Player", related_name="sponsor_gems", on_delete=fields.CASCADE
     )
@@ -369,3 +370,14 @@ class GameAudit(Model):
 
     class Meta:
         table = "game_audit"
+
+
+class RuntimeOverride(Model):
+    """跨进程重启保留的超管运行期开关（如节日额外掉落、指定玩家强制遇 BOSS/隐秘怪）。"""
+
+    key = fields.CharField(max_length=128, primary_key=True)
+    value = fields.JSONField()
+    updated_at = fields.DatetimeField(auto_now=True)
+
+    class Meta:
+        table = "runtime_overrides"

@@ -176,7 +176,7 @@ async def update_item(item_id: int, body: ItemDef, request: Request, actor: Edit
 
 @router.delete("/items/{item_id}")
 @router.delete("/draft/items/{item_id}")
-async def delete_item(item_id: int, request: Request, actor: Editor):
+async def delete_item(item_id: int, request: Request, actor: Admin):
     await container(request).rule_editor.delete_item(item_id, actor=actor)
     return ApiResponse.success(None)
 

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import inspect
 import re
-import uuid
 from dataclasses import replace
 from typing import Any
 
@@ -28,8 +27,8 @@ def endpoint(operation: Operation):
         owner = values.get("openid", actor.subject)
         if owner != actor.subject and not operation.admin:
             raise GameError("forbidden", "只能操作自己的角色")
-        request_id = request.headers.get("Idempotency-Key", "") or str(uuid.uuid4())
-        if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", request_id):
+        request_id = request.headers.get("Idempotency-Key", "").strip()
+        if request_id and not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", request_id):
             raise GameError("invalid", "请求编号格式不正确")
         context = replace(actor, request_id=request_id)
         body = values.pop('body', None)

@@ -58,11 +58,9 @@ def _apply_gap(
 ) -> tuple[int, int, int, int]:
     if extra <= 0:
         return (streak, owed, saved, broke)
-    if owed == 0:
-        (saved, owed, broke) = (streak, extra, extra)
-    else:
-        owed += extra
-        broke += extra
+    saved += streak
+    owed += extra
+    broke += extra
     return (1, owed, saved, broke)
 
 

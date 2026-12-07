@@ -226,10 +226,15 @@ class AdventureRules:
             if (g := self.dungeon_guide(d.id, pity=pity, gem_pity=gem_pity))
         ]
 
+    def dungeon_unlock_level(self, dungeon_id: int) -> int:
+        return int(dungeon_id) * int(self.tuning.value("dungeon_unlock_mult")) + int(
+            self.tuning.value("dungeon_unlock_base")
+        )
+
     def cross_dungeon_for(self, monster_id: str, level: int) -> DungeonDef | None:
-        """跨界符：怪物所在的编号最小、已解锁（副本号×5+2 级）的副本。"""
+        """跨界符：怪物所在的编号最小、已解锁的副本。"""
         for d in self.sorted_dungeons():
-            if level < d.id * 5 + 2:
+            if level < self.dungeon_unlock_level(d.id):
                 continue
             if any((e.monster_id == monster_id for e in d.encounters)):
                 return d

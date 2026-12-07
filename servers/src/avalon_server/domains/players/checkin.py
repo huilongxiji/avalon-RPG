@@ -87,10 +87,10 @@ class CheckinService:
                 state.saved_streak,
                 state.break_owed,
             )
-            consecutive = last == yesterday
+            consecutive = last == yesterday and (owed == 0 or streak > 0)
             if last is None:
                 streak = 1
-            elif consecutive:
+            elif last == yesterday:
                 streak += 1
             else:
                 (streak, owed, saved, broke) = _apply_gap(
@@ -153,8 +153,11 @@ class CheckinService:
             state.break_owed,
         )
         extra = _missed_days(last_date, today)
-        if extra > 0 and owed == 0:
-            (streak, owed, saved, broke) = _apply_gap(streak, owed, saved, broke, extra)
+        if extra > 0:
+            saved += streak
+            owed += extra
+            broke += extra
+            streak = 0
             if last_date is not None and last_date < yesterday:
                 last_date = yesterday
         if owed <= 0:
@@ -175,9 +178,8 @@ class CheckinService:
             owed -= 1
         restored = False
         if owed == 0:
-            signed_today = last_date == today
-            streak = saved + broke + (1 if signed_today else 0)
-            if not signed_today:
+            streak = saved + broke + streak
+            if last_date != today:
                 last_date = yesterday
             saved = broke = 0
             restored = True

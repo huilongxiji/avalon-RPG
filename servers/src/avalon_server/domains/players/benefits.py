@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -11,15 +12,13 @@ if TYPE_CHECKING:
     from avalon_server.domains.rules.editing import RuleEditor
     from avalon_server.infrastructure.ids import ItemIdAllocator
     from avalon_server.infrastructure.unit_of_work import CoreUnitOfWork
-from dataclasses import replace
 
+from avalon_contracts.errors import GameError
 from avalon_server.domains.common.transactions import Rollback
 from avalon_server.domains.players.models import CardBonus
 from avalon_server.domains.players.policies import (
     CARD_LABEL,
     FEATURE_LABEL,
-    _with_item,
-    _without_item,
 )
 from avalon_server.domains.players.repositories import BenefitsServiceRepository
 from avalon_server.infrastructure.models.game import SponsorGem
@@ -51,8 +50,27 @@ class BenefitsService:
         self.uow = uow
         self.repository = repository
 
-    async def sponsor_gem(self, name: str) -> SponsorGem | None:
-        return await self.repository.sponsor_gem.get_or_none(name=name.strip())
+    async def backfill_gem_item_ids(self) -> None:
+        """启动时为旧定制宝石记录补齐 item_id 关联，确保改名不断连。"""
+        async with self.uow.transaction():
+            for gem in await self.repository.sponsor_gem.filter(item_id=None):
+                found = self.context.item_by_name(gem.name)
+                if found is not None:
+                    gem.item_id = found.id
+                    await self.repository.save(gem, update_fields=["item_id"])
+
+    async def sponsor_gem(self, name: str, item_id: int | None = None) -> SponsorGem | None:
+        if item_id is not None:
+            by_id = await self.repository.sponsor_gem.get_or_none(item_id=item_id)
+            if by_id is not None:
+                return by_id
+        by_name = await self.repository.sponsor_gem.get_or_none(name=name.strip())
+        if by_name is not None and by_name.item_id is None:
+            found = self.context.item_by_name(by_name.name)
+            if found is not None:
+                by_name.item_id = found.id
+                await self.repository.save(by_name, update_fields=["item_id"])
+        return by_name
 
     def feature_descriptions(self, gem: SponsorGem) -> list[str]:
         """装备卡片的功能说明来自实际宝石和当前规则，前端只负责排版。"""
@@ -87,11 +105,12 @@ class BenefitsService:
         return lines
 
     async def equipped_gem(self, openid: str) -> SponsorGem | None:
-        """玩家身上穿着、归属本人的定制宝石；没有就是 None。"""
-        worn = await self.bag.get_equipped(openid, "gem")
-        if worn is None:
+        """玩家身上穿着、归属本人的定制宝石（按 item_id 优先查询，兼容改名）；没有就是 None。"""
+        worn = await self.bag.worn_slot(openid, "gem")
+        if worn is None or worn.item_id is None:
             return None
-        gem = await self.sponsor_gem(worn[0])
+        name = self.context.item_name(worn.item_id)
+        gem = await self.sponsor_gem(name, item_id=worn.item_id)
         return gem if gem is not None and gem.player_id == openid else None
 
     async def year_card_active(self, openid: str) -> bool:
@@ -150,6 +169,7 @@ class BenefitsService:
         openid: str,
         name: str,
         *,
+        item_id: int | None = None,
         pity: bool,
         stamina: bool,
         boss: bool,
@@ -182,6 +202,7 @@ class BenefitsService:
                 return (False, "exists")
             await self.repository.sponsor_gem.create(
                 name=name,
+                item_id=item_id,
                 player_id=openid,
                 pity=pity,
                 stamina=stamina,
@@ -204,18 +225,22 @@ class BenefitsService:
     async def remove_sponsor_gem(self, name: str) -> int:
         """把这颗宝石从所有玩家的背包和宝石栏里拿走，连同宝石记录一起删掉。返回拿走了几处。"""
         name = name.strip()
+        gem = await self.sponsor_gem(name)
         found = self.context.item_by_name(name)
+        target_id = gem.item_id if gem and gem.item_id is not None else (found.id if found else None)
         async with self.uow.transaction():
             removed = 0
-            if found is not None:
+            if target_id is not None:
                 removed += await self.repository.inventory_item.filter(
-                    item_id=found.id, quantity__gt=0
+                    item_id=target_id, quantity__gt=0
                 ).count()
-                await self.repository.inventory_item.filter(item_id=found.id).delete()
+                await self.repository.inventory_item.filter(item_id=target_id).delete()
                 removed += await self.repository.equipped.filter(
-                    slot="gem", item_id=found.id
+                    item_id=target_id
                 ).update(item_id=None, enhance=0, temper=0)
             await self.repository.sponsor_gem.filter(name=name).delete()
+            if target_id is not None:
+                await self.repository.sponsor_gem.filter(item_id=target_id).delete()
         return removed
 
     async def _grant_daily(
@@ -326,20 +351,27 @@ class BenefitsService:
     async def grant_named_gem(
         self, openid: str, name: str, flags: dict[str, bool]
     ) -> tuple[bool, str | None, str]:
+        name = name.strip()
         try:
             async with self.uow.rules_transaction():
+                if not await self.repository.player.exists(openid=openid):
+                    return (False, "no_user", "")
                 if self.context.item_by_name(name) is not None:
                     return (False, "dup_item", "")
                 if await self.sponsor_gem(name) is not None:
                     return (False, "exists", "")
-                await self.rule_editor.apply_to_live(
-                    _with_item(name, await self.item_ids.next_item_id()),
-                    actor="定制宝石",
-                    note=f"定制宝石 {name}",
-                )
+                try:
+                    gem_item = await self.rule_editor.add_sponsor_gem_item(name, actor="定制宝石")
+                except GameError as exc:
+                    return (
+                        False,
+                        "dup_item" if exc.code == "rules_conflict" else "bad_name",
+                        "",
+                    )
                 (ok, error) = await self.register_sponsor_gem(
                     openid,
                     name,
+                    item_id=gem_item.id,
                     pity=flags["pity"],
                     stamina=flags["stamina"],
                     boss=flags["boss"],
@@ -368,12 +400,17 @@ class BenefitsService:
             return rollback.result
 
     async def remove_named_gem(self, name: str) -> tuple[bool, str | None, str]:
+        name = name.strip()
         async with self.uow.rules_transaction():
-            if await self.sponsor_gem(name) is None:
+            gem = await self.sponsor_gem(name)
+            if gem is None:
                 return (False, "no_gem", "")
-            taken = await self.remove_sponsor_gem(name)
-            if self.context.item_by_name(name) is not None:
-                await self.rule_editor.apply_to_live(
-                    _without_item(name), actor="定制宝石", note=f"删除定制宝石 {name}"
-                )
-            return (True, None, f"**{name}** 已删除，从 **{taken}** 处背包/宝石栏拿走")
+            found = (
+                self.context.rules().items.get(gem.item_id)
+                if gem.item_id is not None
+                else None
+            ) or self.context.item_by_name(gem.name)
+            taken = await self.remove_sponsor_gem(gem.name)
+            if found is not None:
+                await self.rule_editor.delete_item(found.id, actor="定制宝石")
+            return (True, None, f"**{gem.name}** 已删除，从 **{taken}** 处背包/宝石栏拿走")

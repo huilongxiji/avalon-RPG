@@ -250,7 +250,7 @@ class DungeonService:
             self.catalog.gem_pity_threshold(d) if gem_pity else self.catalog.pity_threshold(d)
         )
         run.threshold = threshold
-        forced = pity >= threshold
+        pity_ready = pity >= threshold
         gem_boss = await self.sponsor.note_main_fight(openid)
         year = await self.sponsor.year_card_active(openid)
         year_drop = self.tuning.value("year_equipment_drop_pct") if year else 0
@@ -286,10 +286,12 @@ class DungeonService:
         if monster is None:
             monster = (
                 self.catalog.pick_boss(d)
-                if forced or pinned or gem_boss
+                if pity_ready or pinned or gem_boss
                 else self.catalog.pick_encounter(d, reduce_normal=year)
             )
             note = ""
+        # 仅当实际遇怪为 BOSS 时才触发保底必掉并扣除保底；若符咒指定了普通/精英怪则保留保底不触发
+        forced = pity_ready and monster.kind == "boss"
         await self.props.set_last_challenge(openid, d.id, monster.id)
         first = fight(rules, spec, self._monster_spec(monster), rng=rng)
         if forced:
@@ -415,9 +417,13 @@ class DungeonService:
                 for n in received_loot(hidden_loot, hidden_grant)
                 if self.context.item_slot(n) == "gem"
             ]
+            hidden_gain = int(self.tuning.value("pity_gain")["hidden"])
+            hidden_cut = d.id * int(self.tuning.value("hidden_gem_pity_per_dungeon"))
             if gems:
-                steps.append({"kind": "hidden_gem", "cut": d.id * 25})
-            pity = await self.players.adjust_pity(openid, 5 - d.id * 25 if gems else 5)
+                steps.append({"kind": "hidden_gem", "cut": hidden_cut})
+            pity = await self.players.adjust_pity(
+                openid, hidden_gain - hidden_cut if gems else hidden_gain
+            )
             steps.append(
                 {
                     "kind": "grant",

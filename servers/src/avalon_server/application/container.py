@@ -79,6 +79,8 @@ class ApplicationContainer:
                 rule_editor=self.rule_editor,
                 item_ids=self.item_ids,
             )
+            await self.game_services.overrides.initialize()
+            await self.game_services.sponsor.backfill_gem_item_ids()
             self.game = self.game_services.game
             self.statistics = self.game_services.statistics
             self.job_repository = JobRepository(self.settings.data_dir / "sim/jobs.db")

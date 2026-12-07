@@ -109,7 +109,7 @@ class AdminCommands:
         if action == "force":
             if not await self.players.user_exists(openid):
                 raise GameError("no_user")
-            (
+            await (
                 self.overrides.force_boss_hidden
                 if body.enabled
                 else self.overrides.clear_boss_hidden
@@ -137,9 +137,9 @@ class AdminCommands:
             if body.enabled:
                 if body.name != FRAGMENT_NAME and self.context.item_by_name(body.name) is None:
                     raise GameError("no_item")
-                self.overrides.set_festival(body.name, positive(body.quantity))
+                await self.overrides.set_festival(body.name, positive(body.quantity))
             else:
-                self.overrides.clear_festival()
+                await self.overrides.clear_festival()
             return {"enabled": body.enabled, "name": body.name, "quantity": body.quantity}
         if body.action == "redeem_code":
             return asdict(

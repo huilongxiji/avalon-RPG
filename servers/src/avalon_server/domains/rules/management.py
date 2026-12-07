@@ -309,6 +309,8 @@ def validate(data: RuleData) -> None:
         unique((key_of(category, x) for x in values), f"{LABELS[category]}编号/代号")
         if category in {"monsters", "dungeons", "props"}:
             unique((x.name for x in values), f"{LABELS[category]}名称")
+    unique((x.id for x in data.items), "装备编号")
+    unique((x.name for x in data.items), "装备名称")
     items = {x.name for x in data.items}
     props = {x.name for x in data.props}
     for spec in data.sets:

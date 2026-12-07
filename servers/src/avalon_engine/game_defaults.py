@@ -95,6 +95,9 @@ DEFAULTS = {
     "pity_gain": {"normal": 1, "elite": 2, "boss": 3, "hidden": 5},
     "pity_per_dungeon": 25,
     "pity_gem_per_dungeon": 17,
+    "hidden_gem_pity_per_dungeon": 25,
+    "dungeon_unlock_mult": 5,
+    "dungeon_unlock_base": 2,
     "essence_per_box": 3,
     "challenge_cooldown": 60,
     "chain_chance_pct": 20,
@@ -178,6 +181,9 @@ LABELS = {
     "pity_gain": "各类怪物保底增长",
     "pity_per_dungeon": "每副本装备保底系数",
     "pity_gem_per_dungeon": "每副本宝石保底系数",
+    "hidden_gem_pity_per_dungeon": "隐秘宝石扣除每副本保底系数",
+    "dungeon_unlock_mult": "礼盒与跨界解锁等级每副本系数",
+    "dungeon_unlock_base": "礼盒与跨界解锁等级基础偏移",
     "essence_per_box": "兑换礼盒所需精华",
     "chain_chance_pct": "连战触发百分比",
     "chain_max_triggers": "连战触发次数上限",
@@ -313,6 +319,7 @@ def validate_settings(settings: dict) -> list[str]:
                     "essence_per_box",
                     "pity_per_dungeon",
                     "pity_gem_per_dungeon",
+                    "hidden_gem_pity_per_dungeon",
                 )
                 and data <= 0
             ):
