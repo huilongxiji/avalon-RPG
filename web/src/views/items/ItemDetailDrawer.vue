@@ -250,9 +250,23 @@ const allEffects = computed<{ where: string; effect: EffectDetail }[]>(() => {
             <el-button size="small" plain :disabled="!rules.canEdit" @click="openEdit(true)">
               克隆新建
             </el-button>
-            <el-button size="small" type="danger" plain :disabled="!rules.canEdit" @click="onDelete">
-              删除
-            </el-button>
+            <el-tooltip
+              :disabled="rules.publishable"
+              content="删除全服装备需要管理员（admin）或超级管理员（super）权限"
+              placement="bottom"
+            >
+              <span>
+                <el-button
+                  size="small"
+                  type="danger"
+                  plain
+                  :disabled="!rules.publishable"
+                  @click="onDelete"
+                >
+                  删除
+                </el-button>
+              </span>
+            </el-tooltip>
           </span>
         </el-tooltip>
       </div>

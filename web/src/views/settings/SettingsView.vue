@@ -54,6 +54,12 @@ const fields: FieldSpec[] = [
   { id: 'enhance_cost_base', label: '装备强化基础代币费用', tab: 'combat', group: '成长与强化淬炼', setting: 'enhance_cost_base', min: 1, max: 1e9, precision: 0 },
   { id: 'enhance_cost_growth', label: '强化每级费用增长倍率', tab: 'combat', group: '成长与强化淬炼', setting: 'enhance_cost_growth', min: 0.01, max: 100, precision: 2, step: 0.05 },
   { id: 'enhance_refund_rate', label: '分解退还强化费用比例（%）', tab: 'combat', group: '成长与强化淬炼', setting: 'enhance_refund_rate', min: 0, max: 100, precision: 0 },
+  { id: 'pity_per_dungeon', label: '每副本装备保底系数', tab: 'combat', group: '副本保底与礼盒跨界解锁', setting: 'pity_per_dungeon', min: 1, max: 100000, precision: 0 },
+  { id: 'pity_gem_per_dungeon', label: '定制宝石减免后每副本保底系数', tab: 'combat', group: '副本保底与礼盒跨界解锁', setting: 'pity_gem_per_dungeon', min: 1, max: 100000, precision: 0 },
+  { id: 'hidden_gem_pity_per_dungeon', label: '隐秘掉落宝石扣除每副本保底系数', tab: 'combat', group: '副本保底与礼盒跨界解锁', setting: 'hidden_gem_pity_per_dungeon', min: 1, max: 100000, precision: 0 },
+  { id: 'pity_gain_hidden', label: '击败隐秘怪基础增加保底值', tab: 'combat', group: '副本保底与礼盒跨界解锁', setting: 'pity_gain', path: 'hidden', min: 0, max: 100000, precision: 0 },
+  { id: 'dungeon_unlock_mult', label: '礼盒与跨界解锁等级·副本号系数', tab: 'combat', group: '副本保底与礼盒跨界解锁', setting: 'dungeon_unlock_mult', min: 0, max: 1000, precision: 0 },
+  { id: 'dungeon_unlock_base', label: '礼盒与跨界解锁等级·基础偏移', tab: 'combat', group: '副本保底与礼盒跨界解锁', setting: 'dungeon_unlock_base', min: 0, max: 10000, precision: 0 },
 
   // ---- 年卡设定 ----
   { id: 'days', label: '有效天数', tab: 'year', group: '有效期与发卡奖励', setting: 'card_days', yearIndex: -1, min: 1, max: 36500, precision: 0 },
@@ -73,7 +79,7 @@ const fields: FieldSpec[] = [
 
 const tabGroups: Record<'boss' | 'combat' | 'year', string[]> = {
   boss: ['世界 BOSS 战斗面板', '挑战与奖励结算'],
-  combat: ['战斗全局参数', '成长与强化淬炼'],
+  combat: ['战斗全局参数', '成长与强化淬炼', '副本保底与礼盒跨界解锁'],
   year: ['有效期与发卡奖励', '每日签到奖励', '有效期内加成'],
 }
 
