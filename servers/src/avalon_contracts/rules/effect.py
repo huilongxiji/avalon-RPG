@@ -192,6 +192,9 @@ class EffectDef(BaseModel):
     static: list[StaticMod] = Field(default_factory=list)
     auras: list[AuraMod] = Field(default_factory=list)
     triggers: list[TriggerSpec] = Field(default_factory=list)
+    # 生效条件：不满足时整个效果不启用，面板和装备说明也不显示（例如按武器区分的套装效果）。
+    # 只能用 weapon（weapon.id、weapon.magic 等）、pieces（已穿件数）和本效果的参数。
+    when: str | None = None
 
     def render_desc(self) -> str:
         """用参数填好描述模板，生成中文说明文字。

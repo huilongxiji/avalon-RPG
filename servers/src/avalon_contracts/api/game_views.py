@@ -124,6 +124,25 @@ class CraftView(View):
     inputs: list[dict[str, Any]] = []
 
 
+class CombatEvent(View):
+    """战报明细：kind 为 effect 生效 / heal 治疗 / shield 护盾 / stat 属性增减。"""
+
+    kind: str
+    side: str
+    source: str
+    target: str = ""
+    stat: str = ""
+    op: str = ""
+    amount: float = 0
+    total: float = 0
+    rounds: int | None = None
+    stat_name: str = ""
+    percent: bool = False
+    round_no: int = 0
+    turn_index: int = 0
+    phase: str = ""
+
+
 class CombatTurn(View):
     round_no: int
     side: str
@@ -138,6 +157,10 @@ class CombatTurn(View):
     true_damage: int = 0  # 这次攻击里真实伤害的部分
     chases: list[tuple[str, list[int]]] = []  # 追击：(效果名, 每段伤害)
     effects: list[tuple[str, str]] = []  # 这次出手里生效的效果：(哪一方, 效果名)
+    events: list[CombatEvent] = []  # 治疗、护盾、属性增减的明细
+    player_shield: int = 0  # 这次出手结束时双方剩余的护盾
+    monster_shield: int = 0
+    attack_by: str = ""  # 普通攻击被哪个效果替换（效果名）
 
 
 class CombatNote(View):
@@ -164,6 +187,7 @@ class CombatResult(View):
     triggered: dict[str, int]
     notes_timeline: list[CombatNote] = []
     start_effects: list[tuple[str, str]] = []  # 战斗开始时生效的效果：(哪一方, 效果名)
+    events: list[CombatEvent] = []  # 不在出手中的明细（开场为第 0 回合）
 
 
 class DungeonRun(View):

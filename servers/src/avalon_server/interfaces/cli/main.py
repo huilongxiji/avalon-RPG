@@ -53,6 +53,49 @@ class MaintenanceCommands:
         finally:
             await database.close()
 
+    async def rule_patch(self, name: str) -> None:
+        import json
+
+        from ...domains.rules.editing import RuleEditor
+        from ...domains.rules.patches import PATCHES
+        from ...domains.rules.repository import RuleRepository
+        from ...domains.rules.runtime import RuleRuntime
+        from ...infrastructure.ids import ItemIdAllocator
+
+        patch = PATCHES.get(name)
+        if patch is None:
+            raise ValueError("没有这个规则补丁，可用：" + "、".join(PATCHES))
+        database = Database(self.settings.data_dir)
+        await database.open()
+        try:
+            uow = CoreUnitOfWork()
+            repository = RuleRepository(uow)
+            runtime = RuleRuntime(repository)
+            uow.runtime = runtime
+            await runtime.reload()
+            manifest = json.loads((self.settings.rules_dir / "manifest.json").read_text())
+            editor = RuleEditor(
+                repository, runtime, uow,
+                ItemIdAllocator(self.settings.data_dir, manifest["item_id_high_water"]),
+            )
+            (_, data, _) = await editor.active()
+            (patched, categories, changed) = patch.apply(data)
+            if not categories:
+                print(f"规则补丁 {name} 已经应用过，没有改动。")
+                return
+            async with uow.rules_transaction():
+                backup = await editor.create_snapshot(actor="maintenance", note=f"应用规则补丁 {name}")
+                (row, current, _) = await editor.active()
+                (patched, categories, changed) = patch.apply(current)
+                await editor.commit_live(
+                    row, patched, categories, actor="maintenance", action="rule_patch",
+                    target=f"规则补丁 {name}", after={"effects": changed},
+                )
+            print(f"已应用规则补丁 {name}：{patch.title}")
+            print(f"改动的效果：{'、'.join(changed)}；补丁前的规则已归档为版本 {backup.parent_id}，可在网站回滚。")
+        finally:
+            await database.close()
+
     def reset(self) -> None:
         """Keep complete SQLite backups before discarding old testing databases."""
         data = self.settings.data_dir
@@ -96,6 +139,8 @@ def parser() -> argparse.ArgumentParser:
     ):
         command = commands.add_parser(name, help=help_text)
         command.add_argument("username")
+    patch = commands.add_parser("apply-rule-patch", help="一次性应用规则数据补丁（自动先归档备份）")
+    patch.add_argument("name", help="补丁名，例如 2026-12-07-weapon-sets")
     reset = commands.add_parser("reset-data", help="备份后清空新版运行数据库，重新装入初始规则")
     reset.add_argument("--confirm", action="store_true", required=True, help="确认重置测试数据")
     return result
@@ -129,6 +174,8 @@ def main(argv: list[str] | None = None) -> int:
                 maintenance.migrations.apply()
                 if args.command == "seed":
                     asyncio.run(maintenance.seed())
+                elif args.command == "apply-rule-patch":
+                    asyncio.run(maintenance.rule_patch(args.name))
                 elif args.command in {"create-admin", "set-password"}:
                     password = getpass.getpass("新密码（12～128 个字符）：")
                     if password != getpass.getpass("再次输入新密码："):

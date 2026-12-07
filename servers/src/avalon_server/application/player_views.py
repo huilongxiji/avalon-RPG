@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 from dataclasses import asdict
 
 from avalon_contracts.errors import GameError
+from avalon_engine.battle import weapon_flags
 from avalon_server.domains.players.policies import damage_label
 from avalon_server.domains.rules.views import item_detail
 
@@ -78,6 +79,8 @@ class PlayerViews:
             raise GameError("no_user")
         spec = await self.panel.battle_spec(openid)
         counts = self.panel.set_counts(await self.panel.worn_items(openid))
+        weapon = weapon_flags(spec.damage_type, spec.weapon_id)
+        rules = self.context.rules()
         sets = [
             {
                 "name": name,
@@ -89,7 +92,11 @@ class PlayerViews:
                     {
                         "pieces": t.pieces,
                         "active": count >= t.pieces,
-                        "descriptions": [self.context.rules().effects[e].desc for e in t.effects],
+                        "descriptions": [
+                            rules.effects[e].desc
+                            for e in t.effects
+                            if e in rules.effects and rules.effect_applies(e, weapon, count)
+                        ],
                     }
                     for t in self.context.rules().sets[name].tiers
                 ],

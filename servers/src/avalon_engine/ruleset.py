@@ -128,6 +128,7 @@ EFFECT_NAMES = frozenset(
     {"self", "foe", "round_no", "entry", "hit", "seg", "stack", "dealt", "last", "pieces", "weapon"}
 )
 STATIC_NAMES = frozenset({"self", "weapon", "pieces"})
+WHEN_NAMES = frozenset({"weapon", "pieces"})
 
 
 class RuleError(ValueError):
@@ -215,6 +216,7 @@ class Effect:
     auras: tuple[Aura, ...]
     triggers: tuple[Trigger, ...]
     definition: EffectDef
+    when: CompiledExpr | None = None  # 生效条件；None 表示总是生效
 
     @property
     def desc(self) -> str:
@@ -243,6 +245,19 @@ class RuleSet:
 
     def setting(self, key: str, default: Any = None) -> Any:
         return self.settings.get(key, default)
+
+    def effect_applies(self, effect_id: str, weapon: Mapping[str, Any], pieces: int = 1) -> bool:
+        """效果的生效条件是否满足（weapon 为武器标记：id、magic、physical、precision）。"""
+        effect = self.effects.get(effect_id)
+        if effect is None:
+            return False
+        if effect.when is None:
+            return True
+        return bool(
+            effect.when(
+                {"weapon": weapon, "pieces": pieces, **effect.params, FORMULAS_KEY: self.formulas}
+            )
+        )
 
     @property
     def global_effects(self) -> tuple[str, ...]:
@@ -354,6 +369,11 @@ class _Builder:
             self.problem(where, f"参数名不能用这些保留名称：{'、'.join(sorted(clash))}")
         effect_names = EFFECT_NAMES | frozenset(params)
         static_names = STATIC_NAMES | frozenset(params)
+        when = (
+            self.expr(where + " 的生效条件", definition.when, WHEN_NAMES | frozenset(params))
+            if definition.when
+            else None
+        )
 
         statics: list[Static] = []
         for i, mod in enumerate(definition.static, 1):
@@ -414,6 +434,7 @@ class _Builder:
             tuple(auras),
             tuple(triggers),
             definition,
+            when,
         )
 
     def actions(

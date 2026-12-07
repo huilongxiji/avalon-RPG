@@ -26,6 +26,7 @@ from avalon_contracts.api.rules_admin import (
 from avalon_contracts.rules.effect import ACTIONS, TRIGGERS, ActionSpec, EffectDef
 from avalon_contracts.rules.formula import BATTLE_FORMULAS, REQUIRED_FORMULAS
 from avalon_contracts.rules.item import DAMAGE_LABELS, SLOT_LABELS, ItemDef
+from avalon_engine.battle import weapon_flags
 from avalon_engine.ruleset import RuleSet, to_number
 
 from .explain import Explainer
@@ -295,6 +296,8 @@ def item_detail(rules: RuleSet, item_id: int) -> ItemDetail:
     stats = [_stat_value(rules, key, item.stats.get(key, 0)) for key in rules.stats]
     sets: list[SetDetail] = []
     effect_kinds: set[str] = set()
+    # 武器只显示这把武器能生效的套装效果（例如群星之子按武器区分的效果）
+    weapon = weapon_flags(item.damage_type or "physical", item.id) if item.slot == "weapon" else None
     for i, name in enumerate(item.sets):
         spec = rules.sets.get(name)
         if spec is None:
@@ -305,6 +308,7 @@ def item_detail(rules: RuleSet, item_id: int) -> ItemDetail:
                 effect_detail(rules, rules.effects[e].definition)
                 for e in tier.effects
                 if e in rules.effects
+                and (weapon is None or rules.effect_applies(e, weapon, tier.pieces))
             ]
             tiers.append(TierDetail(pieces=tier.pieces, effects=details))
             for detail in details:
