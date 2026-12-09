@@ -125,7 +125,7 @@ class CraftView(View):
 
 
 class CombatEvent(View):
-    """战报明细：kind 为 effect 生效 / heal 治疗 / shield 护盾 / stat 属性增减。"""
+    """战报明细：kind 为 effect 生效 / heal 治疗 / shield 护盾 / stat 属性增减 / aura 持续加成的当前数值。"""
 
     kind: str
     side: str

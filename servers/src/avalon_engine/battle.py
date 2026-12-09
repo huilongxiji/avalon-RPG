@@ -243,13 +243,13 @@ class Turn:
 class BattleEvent:
     """战报用：治疗、护盾、属性增减和效果生效的明细（只记录，不参与计算）。"""
 
-    kind: str  # effect 生效 / heal 治疗 / shield 护盾 / stat 属性增减
+    kind: str  # effect 生效 / heal 治疗 / shield 护盾 / stat 属性增减 / aura 持续加成的当前数值
     side: str  # 效果归属方
     source: str  # 效果名
     target: str = ""  # 作用的一方
     stat: str = ""  # 属性代号（stat）
     op: str = ""  # 属性改动方式（stat）
-    amount: float = 0  # 治疗量 / 获得的护盾 / 属性改动值
+    amount: float = 0  # 治疗量 / 获得的护盾 / 属性改动值 / 持续加成现在的数值（0 表示已消失）
     total: float = 0  # 治疗后的生命 / 当前护盾合计 / 改动后的当前属性
     rounds: int | None = None  # 持续回合（stat；None 表示整场）
     stat_name: str = ""  # 属性中文名（stat）
@@ -646,6 +646,7 @@ class Battle:
         self.pending: dict[str, list[tuple[str, int]]] = {PLAYER: [], MONSTER: []}
         self.start_effects: list[tuple[str, str]] = []
         self.events: list[BattleEvent] = []
+        self._aura_shown: dict[tuple, float] = {}
         self.current_turn: Turn | None = None
         self.player = Fighter(self, player, hp)
         self.monster = Fighter(self, monster, None)
@@ -1004,6 +1005,7 @@ class Battle:
             if holder.stacks[name]:
                 holder.stacks[name] = 0
                 self.touch()
+                self._record_note(owner, f"{spec.name}清零", ev)
             last["prevented"] = False
             return
         value = int(self._value(action, "value", env))
@@ -1021,6 +1023,7 @@ class Battle:
         if new != current:
             holder.stacks[name] = new
             self.touch()
+            self._record_note(owner, f"{spec.name}{new}层" if new else f"{spec.name}清零", ev)
         last["prevented"] = False
 
     def stack_cap(self, applier: Fighter, spec) -> int | None:
@@ -1102,6 +1105,37 @@ class Battle:
             self.current_turn.events.append(event)
         else:
             self.events.append(event)
+
+    def _check_auras(self, phase: str) -> None:
+        """战报用：持续加成（随层数、血量等实时变化的光环）的数值变了就记一条。
+        只读：算完把双方的属性缓存恢复原样，不影响战斗计算。"""
+        if not self._auras:
+            return
+        saved = [(f, dict(f._cache), f._cache_version) for f in (self.player, self.monster)]
+        ev = _Event(phase=phase)
+        try:
+            for (side, stat), entries in self._auras.items():
+                for index, (owner, effect, aura) in enumerate(entries):
+                    try:
+                        env = owner.env(effect)
+                        value = (
+                            0
+                            if aura.cond is not None and not aura.cond(env)
+                            else to_number(aura.value.number(env))
+                        )
+                    except Exception:  # 只是显示，算不出来就不写
+                        continue
+                    key = (owner.side, effect.id, side, stat, index)
+                    if value != self._aura_shown.get(key, 0):
+                        self._aura_shown[key] = value
+                        self._record_event(
+                            BattleEvent("aura", owner.side, effect.name, side, stat,
+                                        aura.op, value),
+                            ev,
+                        )
+        finally:
+            for fighter, cache, version in saved:
+                fighter._cache, fighter._cache_version = cache, version
 
     def _record_note(self, owner: Fighter, text: str, ev: _Event) -> None:
         if self.current_turn is not None:
@@ -1582,6 +1616,7 @@ class Battle:
             self.player_dodges += 1
         turn.player_hp, turn.monster_hp = self.player.hp_now, self.monster.hp_now
         turn.player_shield, turn.monster_shield = self.player.shield, self.monster.shield
+        self._check_auras("attack")
         self.turns.append(turn)
         self.current_turn = None
         if (
@@ -1624,6 +1659,7 @@ class Battle:
         _copy_breakdown(turn, hit, self.rules)
         turn.player_hp, turn.monster_hp = self.player.hp_now, self.monster.hp_now
         turn.player_shield, turn.monster_shield = self.player.shield, self.monster.shield
+        self._check_auras("attack")
         self.turns.append(turn)
         self.current_turn = None
 
@@ -1650,6 +1686,7 @@ class Battle:
         if self.entry:
             self.fire("battle_start", both)
             self.fire("hp_below", both)
+        self._check_auras("battle_start")
         if self.monster.world_boss:
             player_first = False
         else:
@@ -1673,6 +1710,7 @@ class Battle:
             hp_before = (self.player.hp_now, self.monster.hp_now)
             self.fire("round_start", both)
             self._flush_round_start()
+            self._check_auras("round_start")
             if self.player.dead or self.monster.dead:
                 break
             if self.attack(order[0], order[1]) or self.attack(order[1], order[0]):
@@ -1680,6 +1718,7 @@ class Battle:
             self.fire("round_end", both)
             for fighter in both:
                 fighter.tick_round()
+            self._check_auras("round_end")
             if self.max_rounds is None:
                 idle = idle + 1 if (self.player.hp_now, self.monster.hp_now) == hp_before else 0
                 if idle >= idle_limit:

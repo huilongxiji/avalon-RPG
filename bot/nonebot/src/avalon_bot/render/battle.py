@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 
 from .markdown import code_card
@@ -49,6 +50,16 @@ def _fights(data: dict):
 
 
 EXTRA_KINDS = {'physical': '物理', 'magic': '法术'}
+_PIECES = re.compile(r'·\d+件')
+
+
+def _name(name: str) -> str:
+    """战报里的效果名去掉“·4件”这类件数，直接写套装名，例如 火纹焚天·4件 → 火纹焚天。"""
+    return _PIECES.sub('', str(name or ''))
+
+
+def _names(names) -> list[str]:
+    return list(dict.fromkeys(_name(n) for n in names))
 
 
 def _num(value, percent: bool = False) -> str:
@@ -73,16 +84,21 @@ def _delta(event: dict) -> str:
 
 
 def event_text(event: dict, foe: str) -> str:
-    """治疗、护盾、属性增减的一行说明。"""
+    """治疗、护盾、属性增减的一行说明。属性只写增减了多少，不写当前值。"""
     who = '你' if event.get('target') == 'player' else foe
-    source = event.get('source', '')
+    source = _name(event.get('source', ''))
     if event.get('kind') == 'heal':
         return f'{source}：{who}恢复 {_num(event.get("amount"))} 生命'
     if event.get('kind') == 'shield':
         return f'{source}：{who}获得护盾 {_num(event.get("amount"))}（当前护盾 {_num(event.get("total"))}）'
+    stat = event.get("stat_name") or event.get("stat", "")
+    if event.get('kind') == 'aura':  # 持续加成：数值随层数、血量等变化，写现在一共加了/减了多少
+        if not event.get('amount'):
+            lowered = str(event.get('op', '')).startswith('down')
+            return f'{source}：{who}{stat}{"恢复" if lowered else "加成消失"}'
+        return f'{source}：{who}{stat} {_delta(event)}'
     rounds = f'（{event["rounds"]}回合）' if event.get('rounds') is not None else ''
-    return (f'{source}：{who}{event.get("stat_name") or event.get("stat", "")} {_delta(event)}{rounds}，'
-            f'当前 {_num(event.get("total"), event.get("percent"))}')
+    return f'{source}：{who}{stat} {_delta(event)}{rounds}'
 
 
 def _detail_lines(events: list[dict], foe: str, hidden: set[str]) -> list[str]:
@@ -91,8 +107,8 @@ def _detail_lines(events: list[dict], foe: str, hidden: set[str]) -> list[str]:
     described = {e.get('source') for e in events if e.get('kind') != 'effect'}
     names = [e for e in events if e.get('kind') == 'effect' and e.get('source') not in described
              and e.get('source') not in hidden]
-    own = list(dict.fromkeys(e['source'] for e in names if e.get('side') == 'player'))
-    other = list(dict.fromkeys(e['source'] for e in names if e.get('side') != 'player'))
+    own = _names(e['source'] for e in names if e.get('side') == 'player')
+    other = _names(e['source'] for e in names if e.get('side') != 'player')
     prefix = '回合开始' if events and events[0].get('phase') == 'round_start' else ''
     if own:
         lines.append(f'{prefix}生效：{"、".join(own)}')
@@ -104,9 +120,9 @@ def _detail_lines(events: list[dict], foe: str, hidden: set[str]) -> list[str]:
 def _effect_lines(effects, side: str, foe: str, shown: str = '') -> list[str]:
     """这次出手里生效的效果：自己的写"生效"，对方的写"对方名生效"。
     已经用名字出现在本次战报里的（效果自带说明、追加伤害、追击）不再重复。"""
-    effects = [(owner, name) for owner, name in effects if name not in shown]
-    own = [name for owner, name in effects if owner == side]
-    other = [name for owner, name in effects if owner != side]
+    effects = [(owner, name) for owner, name in effects if name not in shown and _name(name) not in shown]
+    own = _names(name for owner, name in effects if owner == side)
+    other = _names(name for owner, name in effects if owner != side)
     lines = [f'生效：{"、".join(own)}'] if own else []
     if other:
         lines.append(f'{foe}生效：{"、".join(other)}')
@@ -132,14 +148,14 @@ def _turn_lines(name: str, battle: dict, turn: dict, hidden: set[str] = frozense
     for label, kind, value in turn.get('extras') or []:
         if kind in EXTRA_KINDS:          # 同一个效果的同种追加伤害合计显示（真实伤害另写在 +N真伤 里）
             merged[(label, kind)] = merged.get((label, kind), 0) + int(value)
-    notes = [f'{label} +{value}{EXTRA_KINDS[kind]}' for (label, kind), value in merged.items()]
+    notes = [f'{_name(label)} +{value}{EXTRA_KINDS[kind]}' for (label, kind), value in merged.items()]
     if len(hits) > 1 and any(h <= 0 for h in hits):
         notes.append(f'闪避{sum(1 for h in hits if h <= 0)}段')
     note = f'（{"，".join(notes)}）' if notes else ''
     true_text = f' +{true}真伤' if true else ''
     lines = []
     only_effect = damage == 0 and parts and not turn.get('dodged') and not turn.get('absorbed') and not turn.get('crit')
-    doer = f'{actor}发动「{turn["attack_by"]}」' if turn.get('attack_by') else actor
+    doer = f'{actor}发动「{_name(turn["attack_by"])}」' if turn.get('attack_by') else actor
     if turn.get('dodged') and not true:
         lines.append(f'{target} 闪避 → {hp}')
     elif not only_effect:
@@ -152,9 +168,9 @@ def _turn_lines(name: str, battle: dict, turn: dict, hidden: set[str] = frozense
             lines.append(f'{doer}造成 {true}真伤{note}{shield}→ {hp}')
         else:
             lines.append(f'{doer}造成 {shown} {kind}{note}{shield}{true_text}→ {hp}')
-    lines.extend(f'{label}追击{len(values)}段：{"、".join(str(v) for v in values)}' for label, values in chases)
+    lines.extend(f'{_name(label)}追击{len(values)}段：{"、".join(str(v) for v in values)}' for label, values in chases)
     # total 已含主攻击及效果伤害，不能再把 total 当成主攻击展示一遍。
-    lines.extend(f'{label}：{value} 伤害' for label, value in parts)
+    lines.extend(f'{_name(label)}：{value} 伤害' for label, value in parts)
     if only_effect:
         lines[-1] += f' → {hp}'
     lines.extend(turn.get('notes', []))
@@ -173,8 +189,8 @@ def _blocks(name: str, battle: dict, tail: list[str]) -> list[tuple[str, list[st
     start_events = [e for e in events if not e.get('round_no') and e.get('kind') != 'effect']
     described = {e.get('source') for e in start_events}
     if start:
-        own = list(dict.fromkeys(n for side, n in start if side == 'player' and n not in described))
-        foe = list(dict.fromkeys(n for side, n in start if side != 'player' and n not in described))
+        own = _names(n for side, n in start if side == 'player' and n not in described)
+        foe = _names(n for side, n in start if side != 'player' and n not in described)
         if own or foe:
             opening.append('开场生效：' + '；'.join(
                 [*(['你 ' + '、'.join(own)] if own else []), *([f'{name} ' + '、'.join(foe)] if foe else [])]))
