@@ -193,6 +193,30 @@ def _weapon_sets(data: RuleData) -> tuple[RuleData, list[str], list[str]]:
     )
 
 
+# ---------------------------------------------------------------- 2026-12-09 女妖悲鸣在爆发回合开始时就降低攻击力
+
+_NVYAO_OLD_IF = "entry and round_no == burst_round + 1 and not foe.is_world_boss"
+_NVYAO_NEW_IF = "entry and round_no == burst_round and not foe.is_world_boss"
+
+
+def _nvyao_round(data: RuleData) -> tuple[RuleData, list[str], list[str]]:
+    effect = next((e for e in data.effects if e.id == "nvyao_beiming"), None)
+    if effect is None:
+        raise ValueError("当前规则里没有效果 nvyao_beiming（女妖悲鸣），补丁不适用")
+    doc = copy.deepcopy(_dump(effect))
+    conds = [t.get("if") for t in doc["triggers"] if t["on"] == "round_start"]
+    if _NVYAO_NEW_IF in conds:
+        return data, [], []  # 已经改过
+    if _NVYAO_OLD_IF not in conds:
+        raise ValueError("女妖悲鸣“回合开始降低攻击力”的条件已被改过，补丁不适用，请在网站上手动调整")
+    for trigger in doc["triggers"]:
+        if trigger["on"] == "round_start" and trigger.get("if") == _NVYAO_OLD_IF:
+            trigger["if"] = _NVYAO_NEW_IF
+    new = EffectDef.model_validate(doc)
+    effects = [new if e.id == effect.id else e for e in data.effects]
+    return replace(data, effects=effects), ["effects"], [effect.id]
+
+
 @dataclass(frozen=True)
 class RulePatch:
     title: str
@@ -204,5 +228,9 @@ PATCHES: dict[str, RulePatch] = {
         "群星之子按星之子、星之语、星之言拆分为 3 个效果（千星系列武器对应同类），未穿这些武器时显示“根据武器种类提供对应套装效果”；"
         "碎空·4件、苍星的周期攻击改为替换普通攻击",
         _weapon_sets,
+    ),
+    "2026-12-09-nvyao-round": RulePatch(
+        "女妖悲鸣的降低攻击力从爆发回合的下一回合开始，改为爆发回合（第四回合）开始时生效",
+        _nvyao_round,
     ),
 }
