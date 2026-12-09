@@ -217,6 +217,67 @@ def _nvyao_round(data: RuleData) -> tuple[RuleData, list[str], list[str]]:
     return replace(data, effects=effects), ["effects"], [effect.id]
 
 
+# ---------------------------------------------------------------- 2026-12-09 说明写“降低法抗”的效果改为真正降低目标法抗
+
+_PEN = {"action": "modify_stat", "stat": "ignore_magic_resist", "op": "add",
+        "value": "resist_down", "rounds": "rounds"}  # 旧写法：给自己加法术穿透
+
+
+def _resist_down(target: str) -> dict:
+    return {"action": "modify_stat", "target": target, "stat": "magic_resist", "op": "down",
+            "value": "resist_down", "rounds": "rounds"}
+
+
+def _shred_aura(stack: str) -> tuple[dict, dict]:
+    """（旧写法 无视法抗，新写法 降低目标法抗百分比）"""
+    value = f"foe.stacks.{stack} * shred_pct"
+    return (
+        {"target": "self", "stat": "ignore_resist_pct", "op": "add", "value": value},
+        {"target": "foe", "stat": "magic_resist", "op": "down_pct_each", "value": value},
+    )
+
+
+# 效果 → （旧动作, 新动作列表）；终末时刻降低敌方，女妖悲鸣按说明降低双方
+_RESIST_ACTIONS = {
+    "zhongmo_shike_4": (_PEN, [_resist_down("foe")]),
+    "nvyao_beiming": (_PEN, [_resist_down("foe"), _resist_down("self")]),
+}
+_RESIST_AURAS = {"yuansu_zhixin": _shred_aura("削抗"), "wanxiang_xingpan": _shred_aura("星盘削抗")}
+
+
+def _magic_resist(data: RuleData) -> tuple[RuleData, list[str], list[str]]:
+    effects = {e.id: e for e in data.effects}
+    changed: dict[str, EffectDef] = {}
+    for effect_id, (old, new) in _RESIST_ACTIONS.items():
+        if effect_id not in effects:
+            raise ValueError(f"当前规则里没有效果 {effect_id}，补丁不适用")
+        doc = copy.deepcopy(_dump(effects[effect_id]))
+        start = next((t for t in doc["triggers"] if t["on"] == "battle_start"), None)
+        if start is None:
+            raise ValueError(f"效果 {effect_id} 没有战斗开始时的触发，补丁不适用，请在网站上手动调整")
+        if all(a in start["do"] for a in new):
+            continue  # 已经改过
+        if old not in start["do"]:
+            raise ValueError(f"效果 {effect_id} 降低法抗的写法已被改过，补丁不适用，请在网站上手动调整")
+        i = start["do"].index(old)
+        start["do"][i:i + 1] = new
+        changed[effect_id] = EffectDef.model_validate(doc)
+    for effect_id, (old, new) in _RESIST_AURAS.items():
+        if effect_id not in effects:
+            raise ValueError(f"当前规则里没有效果 {effect_id}，补丁不适用")
+        doc = copy.deepcopy(_dump(effects[effect_id]))
+        if new in doc["auras"]:
+            continue
+        if old not in doc["auras"]:
+            raise ValueError(f"效果 {effect_id} 降低法抗的写法已被改过，补丁不适用，请在网站上手动调整")
+        doc["auras"][doc["auras"].index(old)] = new
+        changed[effect_id] = EffectDef.model_validate(doc)
+    if not changed:
+        return data, [], []
+    new_effects = [changed.get(e.id, e) for e in data.effects]
+    return replace(data, effects=new_effects), ["effects"], sorted(changed)
+
+
 @dataclass(frozen=True)
 class RulePatch:
     title: str
@@ -232,5 +293,10 @@ PATCHES: dict[str, RulePatch] = {
     "2026-12-09-nvyao-round": RulePatch(
         "女妖悲鸣的降低攻击力从爆发回合的下一回合开始，改为爆发回合（第四回合）开始时生效",
         _nvyao_round,
+    ),
+    "2026-12-09-magic-resist": RulePatch(
+        "说明写“降低法抗”的效果改为真正降低目标法抗（原来是给自己加法术穿透或无视法抗）："
+        "终末时刻·4件、女妖悲鸣（双方）、元素之心、万象星盘",
+        _magic_resist,
     ),
 }
