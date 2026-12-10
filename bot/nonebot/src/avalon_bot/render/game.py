@@ -131,7 +131,10 @@ def _boss_rewards(rules: dict) -> str:
     if not rules:
         return ''
     tiers = '，'.join(f'{"第1名" if cap == 1 else f"前{cap}名"} {coins}世界币' for cap, coins in rules['reward_tiers'])
-    return f'- 每日 **{rules["settle_hour"]}:00** 结算：{tiers}，其余参与者 {rules["participation_coins"]}'
+    text = f'- 每日 **{rules["settle_hour"]}:00** 结算：{tiers}，其余参与者 {rules["participation_coins"]}'
+    if rules.get('kill_exp_pct'):
+        text += f'\n- 击杀世界BOSS：获得当前等级经验的 **{rules["kill_exp_pct"]}%**'
+    return text
 
 
 def render(key: str, data, *, title: str = '', query: dict | None = None,
@@ -293,10 +296,17 @@ def render(key: str, data, *, title: str = '', query: dict | None = None,
             lines.append(f'- 保底：**{result.get("pity", 0)}**；剩余体力：**{result.get("remaining", 0)}**')
         if key == 'boss':
             record = data['record']
-            lines.extend([f'- 造成伤害 **{data["damage"]}**',
-                          f'- 获得普通体力 **+{record["stamina_gained"]}**（当前 **{record["stamina"]}**）'])
+            lines.append(f'- 造成伤害 **{data["damage"]}**')
+            if data.get('boss_max_hp'):
+                lines.append(f'- 世界BOSS剩余生命 **{data.get("boss_hp", 0)}/{data["boss_max_hp"]}**（全服共用）')
+            if data.get('killed'):
+                kill = f'- 你击杀了世界BOSS！获得经验 **+{data.get("kill_exp", 0)}**'
+                if data.get('levels_gained'):
+                    kill += f'，升级 **+{data["levels_gained"]}**'
+                lines.append(kill + '；今天不再刷新，明天重生')
+            lines.append(f'- 获得普通体力 **+{record["stamina_gained"]}**（当前 **{record["stamina"]}**）')
             if data.get('superuser'):
-                lines.append('- 超管挑战：不计次数、无冷却、不计入排行榜')
+                lines.append('- 超管挑战：不计次数、无冷却、不计入排行榜，不扣世界BOSS生命')
             elif data.get('after_settle'):
                 lines.append('- 已过结算时间，本次伤害不计入排行榜')
             else:
