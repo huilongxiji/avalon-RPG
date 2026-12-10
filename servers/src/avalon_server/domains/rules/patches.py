@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 
 from avalon_contracts.rules.effect import EffectDef
 from avalon_contracts.rules.item import SetTier
+from avalon_engine.builtin import FORMULAS, SETTINGS
 from avalon_engine.data import RuleData
 
 # ---------------------------------------------------------------- 2026-12-07 群星之子按武器拆分、周期攻击改为替换普通攻击
@@ -278,6 +279,44 @@ def _magic_resist(data: RuleData) -> tuple[RuleData, list[str], list[str]]:
     return replace(data, effects=new_effects), ["effects"], sorted(changed)
 
 
+# ---------------------------------------------------------------- 2026-12-10 世界BOSS：每 10 回合攻击 +100% 并降低治疗，共用血量与击杀奖励
+
+_WB_OLD_EXPR = "atk * (100 + growth * (round_no - 1)) // 100"
+_WB_NEW_KEYS = {"atk_growth_pct": 100, "growth_rounds": 10, "heal_down_pct": 2, "hp_rank_pct": 120, "kill_exp_pct": 5}
+
+
+def _world_boss(data: RuleData) -> tuple[RuleData, list[str], list[str]]:
+    builtin = next(f for f in FORMULAS if f.name == "world_boss_atk")
+    setting_def = next(d for d in SETTINGS if d.key == "world_boss")
+    formula = next((f for f in data.formulas if f.name == "world_boss_atk"), None)
+    setting = next((x for x in data.settings if x.key == "world_boss"), None)
+    if formula is None or setting is None or not isinstance(setting.value, dict):
+        raise ValueError("当前规则里没有公式 world_boss_atk 或设定 world_boss，补丁不适用")
+    changed: list[str] = []
+    formulas = data.formulas
+    if formula.expr != builtin.expr:
+        if formula.expr != _WB_OLD_EXPR:
+            raise ValueError("公式 world_boss_atk 已被改过，补丁不适用，请在网站上手动调整")
+        new_formula = formula.model_copy(
+            update={"expr": builtin.expr, "params": dict(builtin.params), "description": builtin.description}
+        )
+        formulas = [new_formula if f.name == formula.name else f for f in data.formulas]
+        changed.append("公式 world_boss_atk")
+    settings = data.settings
+    if any(k not in setting.value for k in _WB_NEW_KEYS):
+        # 已有的生命、基础攻击保留；每回合 +5% 改为每 10 回合 +100%
+        value = {**setting.value, **_WB_NEW_KEYS}
+        new_setting = setting.model_copy(update={"value": value, "description": setting_def.description})
+        settings = [new_setting if x.key == setting.key else x for x in data.settings]
+        changed.append("设定 world_boss")
+    if not changed:
+        return data, [], []
+    categories = (["formulas"] if formulas is not data.formulas else []) + (
+        ["settings"] if settings is not data.settings else []
+    )
+    return replace(data, formulas=formulas, settings=settings), categories, changed
+
+
 @dataclass(frozen=True)
 class RulePatch:
     title: str
@@ -298,5 +337,10 @@ PATCHES: dict[str, RulePatch] = {
         "说明写“降低法抗”的效果改为真正降低目标法抗（原来是给自己加法术穿透或无视法抗）："
         "终末时刻·4件、女妖悲鸣（双方）、元素之心、万象星盘",
         _magic_resist,
+    ),
+    "2026-12-10-world-boss": RulePatch(
+        "世界BOSS攻击改为每 10 回合增加 100% 基础攻击并降低对手 2% 治疗量（累计）；"
+        "设定补上共用血量倍率（历史最高前十总伤害的 120%）和击杀奖励（当前等级经验的 5%）",
+        _world_boss,
     ),
 }

@@ -6,6 +6,7 @@ from avalon_server.infrastructure.models.game import (
     TowerDaily,
     WorldBossDaily,
     WorldBossDamage,
+    WorldBossDay,
     WorldBossSettle,
 )
 
@@ -25,3 +26,4 @@ class WorldBossServiceRepository(RecordWriter):
         self.world_boss_daily: ModelRepository[WorldBossDaily] = ModelRepository(WorldBossDaily)
         self.world_boss_damage: ModelRepository[WorldBossDamage] = ModelRepository(WorldBossDamage)
         self.world_boss_settle: ModelRepository[WorldBossSettle] = ModelRepository(WorldBossSettle)
+        self.world_boss_days: ModelRepository[WorldBossDay] = ModelRepository(WorldBossDay)

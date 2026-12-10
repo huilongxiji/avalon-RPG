@@ -228,6 +228,11 @@ class BossRun(View):
     battle: CombatResult
     superuser: bool
     after_settle: bool
+    boss_hp: int = 0          # 挑战后世界BOSS剩余生命（全服共用）
+    boss_max_hp: int = 0
+    killed: bool = False      # 这次挑战击杀了世界BOSS
+    kill_exp: int = 0         # 击杀奖励的经验
+    levels_gained: int = 0
 
 
 class PropUse(View):
@@ -305,6 +310,8 @@ class BossStatus(BaseModel):
     last_time: int
     limit: int
     cooldown_left: int
+    boss_hp: int = 0          # 当天世界BOSS剩余生命（全服共用，今天还没人挑战时为满血）
+    boss_max_hp: int = 0
 
 
 class AdminResult(View):

@@ -14,7 +14,7 @@ BATTLE_SETTINGS: dict[str, str] = {
     "monster_default_dodge": "怪物没填闪避率时的默认值（%）",
     "percent_stats": "百分比属性 → 它加成的属性，例如 atk_pct → atk",
     "global_effects": "全局机制：对所有战斗都生效的效果代号（例如碎晶本身的减防减抗）",
-    "world_boss": "世界BOSS的生命、攻击",
+    "world_boss": "世界BOSS的生命、攻击成长、降低治疗、击杀奖励",
 }
 
 

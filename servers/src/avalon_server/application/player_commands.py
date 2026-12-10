@@ -141,8 +141,11 @@ class PlayerCommands:
         if not await self.players.user_exists(openid):
             raise GameError("no_user")
         status = await self.world_boss.world_boss_status(openid)
+        boss = await self.world_boss.boss_day(self.context.today(), create=False)
         return {
             **asdict(status),
+            "boss_hp": int(boss.hp),
+            "boss_max_hp": int(boss.max_hp),
             "limit": self.tuning.value("world_boss_daily_limit"),
             "cooldown_left": max(
                 0,

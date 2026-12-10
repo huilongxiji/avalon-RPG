@@ -76,6 +76,7 @@ ERROR_MESSAGES: dict[str, str] = {
     # 次数与冷却
     "full": "今日次数已用完",
     "cooldown": "冷却中，请稍后再试",
+    "boss_dead": "世界BOSS今天已被击杀，明天再来",
     "already_today": "今天已经签到过了",
     "no_owed": "没有需要补签的天数",
     # 规则

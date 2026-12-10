@@ -24,7 +24,7 @@ BATTLE_FORMULAS: dict[str, str] = {
     "precision_crit_dmg": "精准：敏捷比带来的暴击伤害",
     "precision_pen_pct": "精准：无视防御（含保底）",
     "precision_flat_pen": "精准：敏捷低于目标时的物理穿透",
-    "world_boss_atk": "世界BOSS每回合的攻击",
+    "world_boss_atk": "世界BOSS当前回合的攻击",
 }
 GAME_FORMULAS = {
     'enhance_step_cost': '强化单级费用', 'enhance_success': '强化成功率',

@@ -190,13 +190,14 @@ def build_monster(rules: RuleSet, monster: MonsterDef) -> FighterSpec:
     )
 
 
-def build_world_boss(rules: RuleSet, level: int) -> FighterSpec:
-    """世界BOSS：生命极高，防御法抗为 0，必定先手，免疫负面层数，攻击每回合增长。"""
+def build_world_boss(rules: RuleSet, level: int, max_hp: int | None = None) -> FighterSpec:
+    """世界BOSS：防御法抗为 0，必定先手，免疫负面层数，攻击按回合成长并降低对手治疗量。
+    max_hp：生命上限（全服共用血量时由服务端算好传入），不传用设定里的 hp。"""
     conf = rules.setting("world_boss", {}) or {}
     panel = {key: spec.default for key, spec in rules.stats.items()}
     panel.update(
         {
-            "hp": conf.get("hp", 10**12),
+            "hp": conf.get("hp", 10**12) if max_hp is None else max(1, int(max_hp)),
             "atk": conf.get("atk", 50),
             "defense": 0,
             "agi": 0,
@@ -630,6 +631,7 @@ class Battle:
         carry: Mapping[str, Any] | None = None,
         entry: bool = True,
         max_rounds: int | None = 50,
+        monster_hp: int | None = None,
     ) -> None:
         self.rules = rules
         self.rng = rng
@@ -649,7 +651,7 @@ class Battle:
         self._aura_shown: dict[tuple, float] = {}
         self.current_turn: Turn | None = None
         self.player = Fighter(self, player, hp)
-        self.monster = Fighter(self, monster, None)
+        self.monster = Fighter(self, monster, monster_hp)
         self.player.foe, self.monster.foe = self.monster, self.player
         if carry and not entry:
             for key, value in (carry.get("vars") or {}).items():
@@ -972,7 +974,7 @@ class Battle:
 
     def _act_heal(self, owner, effect, action, env, ev, last) -> None:
         target = self._target(owner, action, "self")
-        value = max(0, int(self._value(action, "value", env)))
+        value = self.heal_amount(target, max(0, int(self._value(action, "value", env))))
         if value and target.hp_now > 0:
             before = target.hp_now
             target.hp_now = min(target.hp_max, target.hp_now + value)
@@ -983,6 +985,21 @@ class Battle:
                                 amount=target.hp_now - before, total=target.hp_now),
                     ev,
                 )
+
+    def boss_growth(self) -> tuple[Mapping[str, Any], int]:
+        """世界BOSS设定，以及已经过了几个成长周期（每 growth_rounds 回合一个，第一个周期内为 0）。"""
+        conf = self.rules.setting("world_boss", {}) or {}
+        every = max(1, int(conf.get("growth_rounds", 1)))
+        return conf, max(0, self.round_no - 1) // every
+
+    def heal_amount(self, target: Fighter, value: int) -> int:
+        """治疗量：对手是世界BOSS时，每个成长周期降低 heal_down_pct%（累计，最多降到 0）。"""
+        if value > 0 and target.foe.world_boss:
+            conf, steps = self.boss_growth()
+            cut = min(100, max(0, conf.get("heal_down_pct", 0)) * steps)
+            if cut:
+                value = int(value * (100 - cut) // 100)
+        return value
 
     def _act_shield(self, owner, effect, action, env, ev, last) -> None:
         target = self._target(owner, action, "self")
@@ -1483,12 +1500,13 @@ class Battle:
     def _monster_hit(self, att: Fighter, dfn: Fighter) -> _Hit:
         atk = att.stat("atk")
         if att.world_boss:
-            conf = self.rules.setting("world_boss", {}) or {}
+            conf, _ = self.boss_growth()
             atk = self.f(
                 "world_boss_atk",
                 atk=atk,
                 round_no=self.round_no,
                 growth=conf.get("atk_growth_pct", 5),
+                every=max(1, int(conf.get("growth_rounds", 1))),
             )
         hit = _Hit(kind="physical")
         if self.rng.roll(dfn.stat("dodge")):
@@ -1633,7 +1651,7 @@ class Battle:
         """泣血符：这次攻击造成的伤害按比例回血。"""
         pct = att.spec.lifesteal_pct
         if pct and not dodged and damage > 0:
-            heal = damage * pct // 100
+            heal = self.heal_amount(att, damage * pct // 100)
             if heal > 0:
                 att.hp_now = min(att.hp_max, att.hp_now + heal)
                 turn.notes.append(f"泣血符：吸血+{heal}")
@@ -1646,7 +1664,7 @@ class Battle:
         hit = self.main_hit(att, dfn)
         self.deal(dfn, hit.damage)
         if not hit.dodged and hit.damage > 0 and att.spec.lifesteal_pct:
-            heal = hit.damage * att.spec.lifesteal_pct // 100
+            heal = self.heal_amount(att, hit.damage * att.spec.lifesteal_pct // 100)
             if heal > 0:
                 att.hp_now = min(att.hp_max, att.hp_now + heal)
                 self.touch()
@@ -1765,10 +1783,12 @@ def fight(
     carry: Mapping[str, Any] | None = None,
     entry: bool = True,
     max_rounds: int | None | str = "default",
+    monster_hp: int | None = None,
 ) -> BattleResult:
     """打一场。max_rounds 不传用规则里的回合上限；传 None 表示不限回合（连续多回合没有伤害算平局）。
 
     entry=False 表示爬塔连战的后续战斗：不触发"战斗开始"，沿用 carry 里跨场保留的数据。
+    monster_hp：怪物开战时的生命（世界BOSS全服共用血量时传剩余生命），不传为满血。
     """
     if max_rounds == "default":
         max_rounds = int(rules.setting("max_rounds", 50))
@@ -1781,5 +1801,6 @@ def fight(
         carry=carry,
         entry=entry,
         max_rounds=max_rounds,
+        monster_hp=monster_hp,
     )  # type: ignore[arg-type]
     return battle.run()

@@ -262,6 +262,19 @@ class WorldBossSettle(Model):
         table = "world_boss_settle"
 
 
+class WorldBossDay(Model):
+    """世界 BOSS 全服共用血量：当天第一次挑战时按历史排行算出生命上限，被击杀后当天不再刷新。"""
+
+    day = fields.DateField(primary_key=True)
+    max_hp = fields.BigIntField()
+    hp = fields.BigIntField()
+    killer_id = fields.CharField(max_length=64, null=True)
+    killed_at = fields.BigIntField(default=0)
+
+    class Meta:
+        table = "world_boss_days"
+
+
 class MarketListing(Model):
     id = fields.IntField(primary_key=True)
     seller = fields.ForeignKeyField(

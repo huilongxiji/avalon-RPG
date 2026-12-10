@@ -12,16 +12,18 @@ if TYPE_CHECKING:
     from avalon_server.domains.rules.runtime import RuleRuntime
     from avalon_server.domains.statistics.ledger import LedgerService
     from avalon_server.infrastructure.unit_of_work import CoreUnitOfWork
+from collections import defaultdict
 from datetime import date, timedelta
 
 from avalon_contracts.api.game_results import WorldBossResult, WorldBossStatus
 from avalon_engine.battle import build_world_boss, fight
 from avalon_server.domains.adventure.models import WorldBossRun
 from avalon_server.domains.adventure.repositories import WorldBossServiceRepository
+from avalon_server.infrastructure.models.game import WorldBossDay
 
 
 class WorldBossService:
-    """管理世界 BOSS 挑战、每日伤害排行和幂等奖励结算。"""
+    """管理世界 BOSS 挑战（全服共用血量）、每日伤害排行和幂等奖励结算。"""
 
     def __init__(
         self,
@@ -47,6 +49,37 @@ class WorldBossService:
         self.uow = uow
         self.wallet = wallet
         self.repository = repository
+
+    def _conf(self) -> dict:
+        return dict(self.context.rules().setting("world_boss", {}) or {})
+
+    async def spawn_hp(self, day: date) -> int:
+        """当天世界BOSS的生命上限：今天以前每天排行前 N 名（N 为排行榜名额）伤害之和取最大值，
+        乘以 hp_rank_pct%（默认 120%）；还没有历史排行时用设定里的 hp。"""
+        conf = self._conf()
+        top = max(1, int(self.tuning.value("world_boss_top_n")))
+        rows = await self.repository.world_boss_damage.filter(day__lt=day, damage__gt=0).values_list(
+            "day", "damage"
+        )
+        by_day: dict[date, list[int]] = defaultdict(list)
+        for d, damage in rows:
+            by_day[d].append(int(damage))
+        best = max((sum(sorted(v, reverse=True)[:top]) for v in by_day.values()), default=0)
+        if best <= 0:
+            return max(1, int(conf.get("hp", 10**12)))
+        return max(1, int(best * conf.get("hp_rank_pct", 120) // 100))
+
+    async def boss_day(self, day: date, *, create: bool = True) -> WorldBossDay:
+        """当天的世界BOSS（全服共用血量）。create=False 时不写库，没有记录就返回一个满血的临时对象。"""
+        row = await self.repository.world_boss_days.get_or_none(day=day)
+        if row is not None:
+            return row
+        max_hp = await self.spawn_hp(day)
+        if not create:
+            return WorldBossDay(day=day, max_hp=max_hp, hp=max_hp, killer_id=None, killed_at=0)
+        return await self.repository.world_boss_days.create(
+            day=day, max_hp=max_hp, hp=max_hp, killer_id=None, killed_at=0
+        )
 
     async def world_boss_status(self, openid: str) -> WorldBossStatus:
         row = await self.repository.world_boss_daily.get_or_none(
@@ -190,6 +223,9 @@ class WorldBossService:
             if not await self.players.user_exists(openid):
                 return WorldBossRun(ok=False, error="no_user")
             await self.world_boss_settle_if_due()
+            boss = await self.boss_day(self.context.today())
+            if boss.hp <= 0:
+                return WorldBossRun(ok=False, error="boss_dead", boss_max_hp=int(boss.max_hp))
             if not superuser:
                 status = await self.world_boss_status(openid)
                 if status.used >= self.tuning.value("world_boss_daily_limit"):
@@ -205,14 +241,36 @@ class WorldBossService:
                 return WorldBossRun(ok=False, error="no_user")
             rules = self.context.rules()
             result = fight(
-                rules, spec, build_world_boss(rules, spec.level), rng=self.context.game_rng()
+                rules,
+                spec,
+                build_world_boss(rules, spec.level, boss.max_hp),
+                rng=self.context.game_rng(),
+                monster_hp=int(boss.hp),
             )
-            damage = result.monster_max_hp - result.monster_hp
+            damage = int(boss.hp) - result.monster_hp
             record = await self.world_boss_challenge(openid, damage, superuser=superuser)
             if not record.ok:
                 return WorldBossRun(
                     ok=False, error=record.error, cooldown_left=record.cooldown_left, record=record
                 )
+            killed, kill_exp, gained = False, 0, 0
+            if not superuser and damage > 0:  # 超管挑战不扣全服血量
+                boss.hp = max(0, int(boss.hp) - damage)
+                fields = ["hp"]
+                if boss.hp == 0:
+                    killed = True
+                    boss.killer_id, boss.killed_at = openid, int(self.context.now())
+                    fields += ["killer_id", "killed_at"]
+                    player = await self.state.get_player(openid)
+                    kill_exp = (
+                        self.players.exp_to_next_for(player.level)
+                        * self._conf().get("kill_exp_pct", 5)
+                        // 100
+                    )
+                    kill_exp = max(0, int(kill_exp))
+                    if kill_exp:
+                        (_, _, _, gained) = await self.players.apply_experience(player, kill_exp)
+                await self.repository.save(boss, update_fields=fields)
             return WorldBossRun(
                 ok=True,
                 damage=damage,
@@ -221,4 +279,9 @@ class WorldBossService:
                 superuser=superuser,
                 after_settle=self.context.local_now().hour
                 >= self.tuning.value("world_boss_settle_hour"),
+                boss_hp=int(boss.hp),
+                boss_max_hp=int(boss.max_hp),
+                killed=killed,
+                kill_exp=kill_exp,
+                levels_gained=gained,
             )

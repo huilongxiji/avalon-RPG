@@ -71,6 +71,7 @@ class PlayerViews:
             "settle_hour": self.tuning.value("world_boss_settle_hour"),
             "reward_tiers": self.tuning.value("world_boss_reward_tiers"),
             "participation_coins": self.tuning.value("world_boss_participation_coins"),
+            "kill_exp_pct": (self.context.rules().setting("world_boss", {}) or {}).get("kill_exp_pct", 5),
         }
 
     async def player_panel(self, openid: str) -> dict:

@@ -49,7 +49,7 @@ uv run app.py apply-rule-patch 补丁名
 
 `reset-data --confirm` 会先将现有 `core.db`、`stats.db`、`sim/jobs.db` 一致性备份至 `data/backups/`，再重建表结构并装入初始规则（生效版本含 272 件装备、67 套套装、87 个效果、26 条公式、117 只怪物）。
 
-`apply-rule-patch` 一次性应用 `servers/src/avalon_server/domains/rules/patches.py` 里登记的规则数据补丁：先把当前规则归档为备份版本（可在网站回滚），再整体校验后写入；已应用过的补丁会跳过。重置数据后需要重新执行仍然适用的补丁（目前为 `2026-12-07-weapon-sets`、`2026-12-09-nvyao-round`、`2026-12-09-magic-resist`，按顺序执行）。
+`apply-rule-patch` 一次性应用 `servers/src/avalon_server/domains/rules/patches.py` 里登记的规则数据补丁：先把当前规则归档为备份版本（可在网站回滚），再整体校验后写入；已应用过的补丁会跳过。重置数据后需要重新执行仍然适用的补丁（目前为 `2026-12-07-weapon-sets`、`2026-12-09-nvyao-round`、`2026-12-09-magic-resist`、`2026-12-10-world-boss`，按顺序执行）。
 
 ## 各接入端说明
 

@@ -20,7 +20,7 @@ BATTLE_DEFAULTS = {
         "mp_pct": "mp",
     },
     "global_effects": ["shatter_rules", "opening_shield", "fire_rules", "magic_crit_mp"],
-    "world_boss": {"hp": 10**12, "atk": 50, "atk_growth_pct": 5},
+    "world_boss": {"hp": 10**12, "atk": 50, "atk_growth_pct": 100, "growth_rounds": 10, "heal_down_pct": 2, "hp_rank_pct": 120, "kill_exp_pct": 5},
 }
 
 DEFAULTS = {
@@ -124,7 +124,7 @@ BATTLE_LABELS = {
     "monster_default_dodge": "怪物默认闪避率百分比",
     "percent_stats": "百分比属性加成映射",
     "global_effects": "全局生效效果代号列表",
-    "world_boss": "世界 BOSS 基础数值与每回合攻击增长",
+    "world_boss": "世界 BOSS 生命、攻击成长、降低治疗与击杀奖励",
 }
 
 ALL_DEFAULTS = {**BATTLE_DEFAULTS, **DEFAULTS}
@@ -371,8 +371,20 @@ def validate_settings(settings: dict) -> list[str]:
             or not math.isfinite(wb[k])
             or wb[k] < (1 if k == "hp" else 0)
             for k in ("hp", "atk", "atk_growth_pct")
+        ) or any(
+            k in wb
+            and (type(wb[k]) not in (int, float) or not math.isfinite(wb[k]) or not low <= wb[k] <= high)
+            for k, low, high in (
+                ("growth_rounds", 1, 100000),
+                ("heal_down_pct", 0, 100),
+                ("hp_rank_pct", 0, 1e6),
+                ("kill_exp_pct", 0, 1e6),
+            )
         ):
-            problems.append("设定 world_boss 必须包含有效的 hp（≥1）、atk（≥0）、atk_growth_pct（≥0）")
+            problems.append(
+                "设定 world_boss 必须包含有效的 hp（≥1）、atk（≥0）、atk_growth_pct（≥0）；"
+                "growth_rounds 至少为 1，heal_down_pct 在 0～100 之间，hp_rank_pct、kill_exp_pct 不能为负数"
+            )
     if "global_effects" in settings:
         ge = settings["global_effects"]
         if not isinstance(ge, (list, tuple)) or any(not isinstance(x, str) or not x for x in ge):

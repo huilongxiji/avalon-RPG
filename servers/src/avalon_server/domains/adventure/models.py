@@ -92,3 +92,8 @@ class WorldBossRun:
     after_settle: bool = False
     superuser: bool = False
     cooldown_left: int = 0
+    boss_hp: int = 0  # 挑战后世界BOSS剩余生命（全服共用）
+    boss_max_hp: int = 0
+    killed: bool = False  # 这次挑战击杀了世界BOSS
+    kill_exp: int = 0  # 击杀奖励的经验
+    levels_gained: int = 0
