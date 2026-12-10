@@ -18,6 +18,7 @@ const emit = defineEmits<{ select: [] }>()
 
     <div class="nav-group-label">全局设置与权限</div>
     <el-menu-item index="/settings">全局规则与世界 BOSS</el-menu-item>
+    <el-menu-item index="/sponsor">赞助权益设定</el-menu-item>
     <el-menu-item v-if="canManageUsers" index="/users">网站账号管理</el-menu-item>
   </el-menu>
 </template>

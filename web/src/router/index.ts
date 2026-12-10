@@ -62,6 +62,11 @@ const router = createRouter({
           meta: { title: '全局规则与世界 BOSS' },
         },
         {
+          path: 'sponsor',
+          component: () => import('@/views/sponsor/SponsorView.vue'),
+          meta: { title: '赞助权益设定' },
+        },
+        {
           path: 'users',
           component: () => import('@/views/users/UsersView.vue'),
           meta: { title: '网站账号管理', superOnly: true },
