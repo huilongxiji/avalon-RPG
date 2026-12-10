@@ -55,7 +55,7 @@ onMounted(() => rules.refresh())
   <div class="settings-page">
     <div class="intro">
       <h2>全局规则与世界 BOSS</h2>
-      <p>管理世界 BOSS 的生命、攻击成长与奖励规则，以及战斗全局参数、角色升级与装备强化淬炼上限。点击保存后自动完成引擎校验并立即生效。赞助卡和定制宝石的权益在「赞助权益设定」里修改。</p>
+      <p>管理世界 BOSS 的生命、攻击成长与奖励规则，以及战斗全局参数、角色升级与装备强化淬炼上限。点击保存后自动完成引擎校验并立即生效。赞助卡和定制宝石的权益在左侧「赞助权益」板块里修改。</p>
     </div>
     <el-tabs v-model="activeTab">
       <el-tab-pane label="世界 BOSS 设定" name="boss" />

@@ -43,7 +43,7 @@ onMounted(() => rules.refresh())
 <template>
   <div class="settings-page">
     <div class="intro">
-      <h2>赞助权益设定</h2>
+      <h2>赞助卡与定制宝石</h2>
       <p>管理周卡、月卡、年卡的有效期、发卡奖励、每日签到奖励和背包格数，年卡有效期内的各项加成，以及定制宝石的权益。点击保存后自动完成引擎校验并立即生效。</p>
     </div>
     <SettingsPanel :fields="fields" :groups="groups">

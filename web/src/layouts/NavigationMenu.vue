@@ -16,9 +16,11 @@ const emit = defineEmits<{ select: [] }>()
     <el-menu-item index="/formulas">公式与机制库</el-menu-item>
     <el-menu-item index="/props">道具与合成配方</el-menu-item>
 
+    <div class="nav-group-label">赞助权益</div>
+    <el-menu-item index="/sponsor">赞助卡与定制宝石</el-menu-item>
+
     <div class="nav-group-label">全局设置与权限</div>
     <el-menu-item index="/settings">全局规则与世界 BOSS</el-menu-item>
-    <el-menu-item index="/sponsor">赞助权益设定</el-menu-item>
     <el-menu-item v-if="canManageUsers" index="/users">网站账号管理</el-menu-item>
   </el-menu>
 </template>

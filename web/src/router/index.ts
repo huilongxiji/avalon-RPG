@@ -55,16 +55,18 @@ const router = createRouter({
         { path: 'recipes', redirect: { path: '/props', query: { tab: 'recipes' } } },
         { path: 'prop-recipes', redirect: { path: '/props', query: { tab: 'prop_recipes' } } },
 
+        // 赞助权益
+        {
+          path: 'sponsor',
+          component: () => import('@/views/sponsor/SponsorView.vue'),
+          meta: { title: '赞助卡与定制宝石' },
+        },
+
         // 全局设置与权限
         {
           path: 'settings',
           component: () => import('@/views/settings/SettingsView.vue'),
           meta: { title: '全局规则与世界 BOSS' },
-        },
-        {
-          path: 'sponsor',
-          component: () => import('@/views/sponsor/SponsorView.vue'),
-          meta: { title: '赞助权益设定' },
         },
         {
           path: 'users',
