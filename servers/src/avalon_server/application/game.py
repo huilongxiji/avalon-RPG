@@ -18,6 +18,7 @@ from avalon_contracts.api.game import Operation, RequestBody
 from avalon_contracts.errors import GameError
 from avalon_server.application.context import RequestContext
 from avalon_server.application.repositories import GameApplicationRepository
+from avalon_server.application.validation import error_limits
 
 CommandHandler = Callable[[str, str, dict, dict, RequestBody | None, bool], Awaitable[Any]]
 
@@ -30,8 +31,10 @@ class GameApplication:
         uow: CoreUnitOfWork,
         ledger: LedgerService,
         repository: GameApplicationRepository,
+        players: Any = None,
     ) -> None:
         self._handlers = handlers
+        self.players = players
         self.uow = uow
         self.ledger = ledger
         self.repository = repository
@@ -89,9 +92,14 @@ class GameApplication:
                 if recording
                 else nullcontext()
             ):
-                data = jsonable_encoder(
-                    await self.dispatch(operation.key, openid, path, query, body, superuser)
-                )
+                try:
+                    result = await self.dispatch(operation.key, openid, path, query, body, superuser)
+                except GameError as exc:
+                    if self.players is not None:
+                        limits = await error_limits(self.players, exc.code, openid)
+                        exc.detail = {**limits, **exc.detail}
+                    raise
+                data = jsonable_encoder(result)
                 if recording:
                     await self.ledger.completed(operation.key, openid, data)
             if operation.admin:

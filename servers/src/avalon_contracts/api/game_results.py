@@ -183,6 +183,8 @@ class MarketOpResult:
     current: int = 0
     enhance: int = 0
     coins: int = 0
+    week_used: int = 0
+    list_limit: int = 0
 
 
 @dataclass(frozen=True)
@@ -329,6 +331,8 @@ class BuyResult:
     cost: int = 0
     coins: int = 0
     quantity: int = 0
+    required: int = 0  # 等级不足时：需要的等级
+    level: int = 0     # 等级不足时：当前等级
 
 
 @dataclass(frozen=True)

@@ -297,7 +297,7 @@ def compose_game(*, runtime, uow, rule_editor, item_ids) -> GameServices:
     handlers.update(adventure_commands.handlers())
     handlers.update(catalog_queries.handlers())
     handlers.update(admin_commands.handlers())
-    game = GameApplication(handlers=handlers, uow=uow, ledger=ledger, repository=repository)
+    game = GameApplication(handlers=handlers, uow=uow, ledger=ledger, repository=repository, players=players)
     return GameServices(
         game=game,
         statistics=statistics,

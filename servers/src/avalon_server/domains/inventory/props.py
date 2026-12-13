@@ -564,7 +564,7 @@ class PropService:
             return BuyResult(ok=False, error="no_user")
         unlock_lv = self.catalog.dungeon_unlock_level(d.id)
         if player.level < unlock_lv:
-            return BuyResult(ok=False, error="level", name=str(unlock_lv))
+            return BuyResult(ok=False, error="level", name=str(unlock_lv), required=unlock_lv, level=player.level)
         box = self.find_gift_box(d.name)
         if box is None:
             return BuyResult(ok=False, error="no_box")

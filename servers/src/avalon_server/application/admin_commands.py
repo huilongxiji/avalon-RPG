@@ -18,7 +18,7 @@ from typing import Any
 
 from avalon_contracts.api.game import AdminAction, RequestBody
 from avalon_contracts.errors import GameError
-from avalon_server.application.validation import checked, positive, slot_of
+from avalon_server.application.validation import checked, error_limits, positive, slot_of
 from avalon_server.domains.inventory.policies import FRAGMENT_NAME
 from avalon_server.domains.players.policies import FEATURE_LABEL
 
@@ -73,7 +73,10 @@ class AdminCommands:
         if action == "tower":
             if not await self.sponsor.add_tower_free(openid, positive(amount)):
                 raise GameError("no_user")
-            return {"bonus": await self.tower.tower_free_bonus(openid)}
+            return {
+                "bonus": await self.tower.tower_free_bonus(openid),
+                "free_runs": self.tower.tuning.value("tower_free_runs"),
+            }
         if action in ("item", "items"):
             name = self.context.item_name(int(body.name)) if body.name.isdigit() else body.name
             names = (
@@ -171,11 +174,12 @@ class AdminCommands:
                     result = await self._admin_one(openid, body)
                 results.append({"openid": openid, "ok": True, "data": result})
             except GameError as exc:
+                detail = {**exc.detail, **await error_limits(self.players, exc.code, openid)}
                 results.append(
                     {
                         "openid": openid,
                         "ok": False,
-                        "error": {"code": exc.code, "message": exc.message},
+                        "error": {"code": exc.code, "message": exc.message, "detail": detail},
                     }
                 )
         return {"results": results}

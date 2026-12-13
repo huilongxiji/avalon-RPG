@@ -85,9 +85,14 @@ class EconomyCommands:
         body: RequestBody | None,
         superuser: bool,
     ) -> Any:
-        return checked(
+        result = checked(
             await self.market.list_on_market(openid, body.index, body.quantity, body.unit_price)
         )
+        return {
+            **asdict(result),
+            "week_used": await self.market.market_week_used(openid),
+            "list_limit": self.market.tuning.value("market_list_limit"),
+        }
 
     async def _handle_buy(
         self,
