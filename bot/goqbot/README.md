@@ -24,9 +24,9 @@ cd bot/goqbot
 
 ## 与 Avalon 的边界
 
-根 `main.py` 只管理 servers、nonebot 和 web，不启动、检查、停止、重启或读取 goqbot 的日志。`avalon.toml` 没有 goqbot 配置项。
+Avalon 没有根编排程序：servers、nonebot 和 web 各自在自己的目录手动启动，同样不会启动、检查、停止、重启 goqbot 或读取它的日志。
 
-替换成其他程序时，只需按替换程序的要求处理本目录和配置，不必修改 Avalon 的编排代码。
+goqbot 只是一个 OneBot V11 实现，用反向 WebSocket 连接 NoneBot 的 `ws://<HOST>:<PORT>/onebot/v11/ws`，`access_token` 与 `bot/nonebot/.env.dev` 的 `ONEBOT_ACCESS_TOKEN` 一致。替换成其他 OneBot V11 实现时，只需按替换程序的要求处理本目录和配置，并在 `.env.dev` 里按它支持的能力调整 `GAME_SEND_MODE`、`ONEBOT_PLAYER_ID` 等选项，不必修改 Avalon 代码。
 
 ## 数据与 Git
 

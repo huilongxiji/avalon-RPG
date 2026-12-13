@@ -1,12 +1,12 @@
 # 统一 API 协议
 
-后端只运行一个 HTTP 服务，由 `servers/app.py` 启动。所有业务请求直接进入应用服务对象；没有内部 HTTP 转发、内部令牌、7901 端口或旧路由兼容层。
+后端只运行一个 HTTP 服务，由 `servers/app.py` 启动。所有业务请求直接进入应用服务对象；没有内部 HTTP 转发、内部令牌或 7901 端口；规则接口仅为旧 `/api/v1/rules/draft/*` 地址保留兼容别名（见 [规则管理](规则管理.md)）。
 
 ## 身份与权限
 
 - 网站使用 `avalon_session` Cookie，登录入口为 `POST /api/v1/auth/login`。登录请求须带 `X-Avalon-Client: web`。账号通过离线维护命令创建，无公开注册接口。
 - 登录和 `GET /api/v1/auth/me` 返回 `csrf_token`。网站写请求须带 `X-CSRF-Token`；Cookie 本身不足以授权写操作。
-- `viewer` 查看规则和统计，`editor` 修改及校验草稿，`admin` 激活或回滚规则，`super` 另可管理网站账号。修改用户名、密码、角色、禁用账号会使已有会话失效。
+- `viewer` 查看规则和统计，`editor` 修改规则（实时生效）、备份快照及自检，`admin` 另可删除装备和回滚规则，`super` 另可管理网站账号。修改用户名、密码、角色、禁用账号会使已有会话失效。
 - NoneBot 使用 `Authorization: Bearer <AVALON_BOT_TOKEN>`，提供 `X-Player-Openid`，并根据本地 SUPERUSERS 设置 `X-Actor-Superuser: true/false`。只有已经验证的 bot 令牌可以声明玩家身份；玩家请求每分钟上限为 120 次。写操作通过 `Idempotency-Key` 去重。
 - 模拟器使用 `Authorization: Bearer <AVALON_SIM_TOKEN>`。任务所属身份取自服务令牌的数据库记录；请求参数和自定义身份头均不能改变任务归属。
 - 服务令牌不能登录网站，网站会话不能替代 bot 或 sim 令牌。两个服务令牌必须不同。
@@ -20,7 +20,7 @@
 | 网站账号管理 | `/api/v1/admin/users/*` | super |
 | 当前规则、版本 | `/api/v1/rules/current`、`/api/v1/rules/versions` | 网站会话 |
 | 装备、公式、设定查询 | `/api/v1/rules/catalog/*` | 网站会话 |
-| 草稿修改及发布 | `/api/v1/rules/draft/*` | editor；发布需 admin |
+| 装备、公式、设定修改，快照与自检 | `/api/v1/rules/items`、`/formulas`、`/settings`、`/snapshots`、`/validate` | editor；删除装备需 admin |
 | 历史版本回滚 | `/api/v1/rules/versions/{id}/rollback` | admin |
 | 完整规则管理 | `/api/v1/rules/manage/*` | 查询需网站会话，修改需 editor |
 | 表达式检查 | `/api/v1/rules/expressions/check` | 网站会话及 CSRF |
@@ -31,7 +31,7 @@
 | 后端详细健康状态 | `/api/v1/system/health` | 网站会话或服务令牌 |
 | 当前后端进程状态 | `/api/v1/system/services` | 网站会话 |
 
-网站的旧 `/api/v1/catalog/*`、`/api/v1/edit/*` 和 `/api/v1/admin/rules/*` 已移除。装备模型没有 `retired` 字段；删除装备先作用于草稿，发布时同时清理玩家持有引用，回滚规则不会重新发放被删除的装备。
+网站的旧 `/api/v1/catalog/*`、`/api/v1/edit/*` 和 `/api/v1/admin/rules/*` 已移除。装备模型没有 `retired` 字段；删除装备立即生效，并在同一事务内清理玩家持有引用，回滚规则不会重新发放被删除的装备。
 
 ## 响应与实时通知
 
