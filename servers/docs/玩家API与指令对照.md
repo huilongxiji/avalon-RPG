@@ -94,7 +94,7 @@ Vue 网站与 NoneBot 已对接统一后端；新版数据库初始化只装入�
 | `兑换码` | — | 玩家 | `redeem_help`（本地帮助/战报缓存） | 道具商城 | `/兑换码` | `items.handle_redeem_help` |
 | `副本 [编号]` | — | 玩家 | `dungeon`；查询入口 `dungeons` | 战斗战报 | `/副本 1` | `battle.handle_dungeon` |
 | `副本图鉴 <编号>` | — | 玩家 | `dungeon_guide` | 战斗战报 | `/副本图鉴 1` | `battle.handle_dungeon_guide` |
-| `战报详情 [页码]` | — | 玩家 | `battle_detail`（当前战报缓存；无参数第一页，连续详情会话可指定页码） | 战斗战报 | `/战报详情` 或 `/战报详情 3` | `battle.handle_battle_detail` |
+| `战报详情` | — | 玩家 | 机器人缓存的最近一次副本/爬塔战报，无新增 HTTP 操作；与旧版一样一次发完、不分页 | 战斗战报 | `/战报详情` | `battle.handle_battle_detail` |
 | `爬塔` | — | 玩家 | `tower` | 战斗战报 | `/爬塔` | `battle.handle_tower` |
 | `世界BOSS` | `世界boss` | 玩家 | `boss` | 战斗战报 | `/世界BOSS` | `battle.handle_world_boss` |
 | `世界排行榜` | — | 玩家 | `rank` | 战斗战报 | `/世界排行榜` | `battle.handle_world_rank` |
@@ -128,19 +128,17 @@ Vue 网站与 NoneBot 已对接统一后端；新版数据库初始化只装入�
 | `给年卡 <目标>` | — | 超管 | `admin_action`，`action=card`，`kind=year` | 管理员 | `/给年卡 <玩家>` | `admin.handle_grant_year_card` |
 | `定制宝石 <目标> <名称> <功能> ...` | — | 超管 | `admin_action`，`action=gem` | 管理员 | `/定制宝石 <玩家> 测试宝石 保底` | `admin.handle_custom_gem` |
 | `删除定制宝石 <名称>` | — | 超管 | `admin_action`，`action=remove_gem` | 管理员 | `/删除定制宝石 测试宝石` | `admin.handle_remove_custom_gem` |
-| `爬塔概括` | — | 玩家 | 本次爬塔的缓存概括，无新增 HTTP 操作 | 战斗战报 | `/爬塔概括` | `battle.handle_tower_summary` |
-| `爬塔详情 [页码]` | — | 玩家 | 当前爬塔战报；同战报详情的页码与会话校验，无新增 HTTP 操作 | 战斗战报 | `/爬塔详情` 或 `/爬塔详情 3` | `battle.handle_tower_detail` |
 | `系统状态` | — | 超管 | `GET /api/v1/system/health` | 系统状态 | `/系统状态` | `status.handle_status` |
 | `更新数据` | — | 已退役 | 不注册；规则由后端规则管理接口维护 | 已退役 | — | — |
 
-每条迁移游戏指令还会自动调用 `profile_sync`；“系统状态”保留原独立插件。战报保留 30 分钟，长报告按完整行分页。普通玩家补签通过“使用 补签符”，不开放超管补签权限。
+每条迁移游戏指令还会自动调用 `profile_sync`；“系统状态”保留原独立插件。战报保存在机器人内存里（每人最近一次），和旧版一样一次发完。普通玩家补签通过“使用 补签符”，不开放超管补签权限。
 
-调用示例中的 `<玩家>` 需替换为实际 openid、已同步的 QQ 号或 @玩家；物品序号与名称按当前规则和背包选择。`战报详情 3` 仅在已经打开当前详情且确有第三页时有效。
+调用示例中的 `<玩家>` 需替换为实际 openid、已同步的 QQ 号或 @玩家；物品序号与名称按当前规则和背包选择。
 
 ## 代码核对入口
 
 - [玩家路由与请求契约](../contracts/src/avalon_contracts/api/game.py)、[响应契约](../contracts/src/avalon_contracts/api/game_views.py)。
-- [主指令与别名](../../bot/nonebot/src/avalon_bot/commands.py)、[客户端及二次确认](../../bot/nonebot/src/avalon_bot/game_client.py)。
+- [主指令与别名](../../bot/nonebot/src/plugins/game/commands.py)、[指令流程及二次确认](../../bot/nonebot/src/plugins/game/flows.py)、[调用后端的 SDK](../../bot/nonebot/src/sdk/resources.py)。
 - [游戏操作分发](../src/avalon_server/application/game.py)。测试程序在本机临时目录维护，不提交 Git。
 
 NoneBot 健康接口为 `GET /health` 和 `GET /health/onebot`，无需聊天指令。后者在没有外部协议连接时返回 503。
