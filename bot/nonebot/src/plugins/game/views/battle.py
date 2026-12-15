@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections import defaultdict
 
@@ -76,12 +77,81 @@ def event_text(event: dict, foe: str) -> str:
             return f'{source}：{who}{stat}{"恢复" if lowered else "加成消失"}'
         return f'{source}：{who}{stat} {_delta(event)}'
     rounds = f'（{event["rounds"]}回合）' if event.get('rounds') is not None else ''
+    if str(event.get('op', '')).endswith('set') and 'baseline' in event:
+        return _set_text(event, source, who, stat, rounds)
     return f'{source}：{who}{stat} {_delta(event)}{rounds}'
+
+
+def _set_text(event: dict, source: str, who: str, stat: str, rounds: str) -> str:
+    """直接设成某个值的属性：只写比效果生效前加成（或降低）了多少，不写设成多少。"""
+    if event.get('hide'):
+        return ''
+    after, base = float(event.get('total') or 0), float(event['baseline'] or 0)
+    if event.get('percent'):
+        diff = after - base                      # 百分比属性按点数
+    elif base:
+        diff = (after - base) / base * 100       # 数值属性按比例
+    else:
+        return f'{source}：{who}{stat}加成{_num(after)}{rounds}' if after else ''
+    if abs(diff) < 0.05:
+        return ''
+    shown = _whole_pct(base, after) if diff > 0 and not event.get('percent') else None
+    if shown is None:
+        shown = round(abs(diff)) or round(abs(diff), 1)
+    return f'{source}：{who}{stat}{"加成" if diff > 0 else "降低"}{_num(shown)}%{rounds}'
+
+
+def _whole_pct(base: float, after: float) -> int | None:
+    """属性按「基础×(100+加成)÷100 取整」算出时，反推加成的整数百分比（例如 21→37 是加成 80%）。
+    取整后能对上的加成可能不止一个，优先整十、其次整五。"""
+    if base <= 0 or not float(base).is_integer() or not float(after).is_integer():
+        return None
+    low = math.ceil(after * 100 / base - 100 - 1e-9)
+    high = math.ceil((after + 1) * 100 / base - 100 - 1e-9) - 1
+    if low > high or low <= 0:
+        return None
+    for step in (10, 5):
+        for pct in range(low, high + 1):
+            if pct % step == 0:
+                return pct
+    return low
+
+
+def _prepare(battle: dict) -> dict:
+    """同一效果在同一时机对同一属性连续设值时只留最后一条，并记下这个效果第一次改动前的数值作比较。"""
+    battle = {**battle, 'events': [dict(e) for e in battle.get('events') or []],
+              'turns': [{**t, 'events': [dict(e) for e in t.get('events') or []]} for t in battle.get('turns', [])]}
+    timeline = [((e.get('turn_index', 0), 0), e) for e in battle['events']]
+    timeline += [((i, 1), e) for i, t in enumerate(battle['turns']) for e in t['events']]
+    baseline: dict[tuple, float] = {}
+    last: dict[tuple, dict] = {}
+    for _, event in sorted(timeline, key=lambda pair: pair[0]):
+        if event.get('kind') != 'stat' or not str(event.get('op', '')).endswith('set') or 'before' not in event:
+            continue
+        key = (event.get('target'), event.get('source'), event.get('stat'))
+        baseline.setdefault(key, event['before'])
+        event['baseline'] = baseline[key]
+        group = (*key, event.get('round_no'), event.get('phase'))
+        if group in last:
+            last[group]['hide'] = True
+        last[group] = event
+    # 已经写了加成多少的效果，同一回合「效果名：随机选中的项」这条备注不再重复
+    shown = {(e.get('round_no'), e.get('source')) for e in last.values() if _set_text(e, '', '', '', '')}
+    def keep(round_no, text: str) -> bool:
+        return (round_no, text.split('：', 1)[0]) not in shown
+    battle['notes_timeline'] = [n for n in battle.get('notes_timeline') or [] if keep(n.get('round_no'), n.get('text', ''))]
+    for turn in battle['turns']:
+        turn['notes'] = [n for n in turn.get('notes') or [] if keep(turn.get('round_no'), n)]
+    return battle
+
+
+def _texts(events, foe: str) -> list[str]:
+    return [text for text in (event_text(e, foe) for e in events) if text]
 
 
 def _detail_lines(events: list[dict], foe: str, hidden: set[str]) -> list[str]:
     """不在出手中的明细：先写治疗、护盾、属性增减，其余只生效的效果按归属方合并成一行。"""
-    lines = [event_text(e, foe) for e in events if e.get('kind') != 'effect']
+    lines = _texts([e for e in events if e.get('kind') != 'effect'], foe)
     described = {e.get('source') for e in events if e.get('kind') != 'effect'}
     names = [e for e in events if e.get('kind') == 'effect' and e.get('source') not in described
              and e.get('source') not in hidden]
@@ -152,7 +222,7 @@ def _turn_lines(name: str, battle: dict, turn: dict, hidden: set[str] = frozense
     if only_effect:
         lines[-1] += f' → {hp}'
     lines.extend(turn.get('notes', []))
-    lines.extend(event_text(e, name) for e in turn.get('events') or [])
+    lines.extend(_texts(turn.get('events') or [], name))
     shown = '\n'.join([*lines, *hidden])
     lines.extend(_effect_lines(turn.get('effects') or [], turn['side'], target, shown))
     return lines
@@ -160,6 +230,7 @@ def _turn_lines(name: str, battle: dict, turn: dict, hidden: set[str] = frozense
 
 def _blocks(name: str, battle: dict, tail: list[str], final: bool = True) -> list[tuple[str, list[str]]]:
     """连续同回合出手放一起；不能按双方配对，否则连击/回合效果会丢失。"""
+    battle = _prepare(battle)
     blocks = []
     opening = []
     start = battle.get('start_effects') or []
@@ -172,7 +243,7 @@ def _blocks(name: str, battle: dict, tail: list[str], final: bool = True) -> lis
         if own or foe:
             opening.append('开场生效：' + '；'.join(
                 [*(['你 ' + '、'.join(own)] if own else []), *([f'{name} ' + '、'.join(foe)] if foe else [])]))
-    opening.extend(event_text(e, name) for e in start_events)
+    opening.extend(_texts(start_events, name))
     opening.extend(battle.get('notes') or [])
     if opening:
         blocks.append(('', opening))
@@ -248,9 +319,9 @@ def dungeon_detail(run: dict) -> str:
     return code_card('战报详情', rows)
 
 
-def tower_detail(data: dict) -> str:
-    """旧版爬塔战报：每层写「副本.名称 怪物」、逐回合过程和这一层的结果。"""
-    rows = []
+def tower_detail(data: dict) -> list[str]:
+    """爬塔战报按副本分页：每页一个副本，每层写「副本.名称 怪物」、逐回合过程和这一层的结果。"""
+    pages: list[tuple[int, list[str]]] = []
     for fight in data.get('fights', []):
         d, m, b = fight['dungeon'], fight['monster'], fight['battle']
         head = f'{d["id"]}.{d["name"]} {_monster_title(m)}'
@@ -259,7 +330,10 @@ def tower_detail(data: dict) -> str:
             result = f'{head} 胜利 {life} 回复 {fight.get("heal", 0)} 掉落：{"、".join(fight.get("drops") or []) or "无"}'
         else:
             result = f'{head} {"超时" if b.get("timeout") else "战败"} {life}'
+        if not pages or pages[-1][0] != d['id']:
+            pages.append((d['id'], []))
+        rows = pages[-1][1]
         if rows:
             rows.append('')
         rows.extend([head, _monster_title(m), *_rounds(m['name'], b), result])
-    return code_card('战报详情', rows)
+    return [code_card('战报详情', rows) for _, rows in pages] or [code_card('战报详情', ['没有可挑战的怪物'])]

@@ -39,11 +39,9 @@ def item_name(name: str, level: int | None = 0) -> str:
     return f'{name} +{level}' if level and name else name
 
 
-def stat_lines(data: dict, *, owned: bool = False) -> list[str]:
-    meta = data.get('stat_meta') or [{'key': k, 'name': v, 'percent': k in
-             ('crit', 'crit_dmg', 'dodge', 'pen_pct', 'dmg_reduce', 'hp_pct', 'atk_pct', 'defense_pct')} for k, v in STAT_NAMES.items()]
-    return [f'{s["name"]}：{data["stats"].get(s["key"], 0):g}{"%" if s["percent"] else ""}'
-            for s in meta if not owned or s['key'] in data['stats']]
+def _int(value) -> int:
+    """旧版面板的属性都是整数。"""
+    return int(value or 0)
 
 
 def _num(value) -> str:
@@ -269,26 +267,24 @@ def render(key: str, data, ctx: Ctx) -> Reply:
             lines.append(f'- 还缺 **{data["owed"]}** 天未补，补完后恢复连续天数')
         return card('\n'.join(lines), checkin_buttons())
     if key == 'panel':
+        # 旧版排版：五项基础属性「基础（+加成）」，暴击、闪避、免伤三行，不列其他属性
+        stats, base = data['stats'], data.get('base_stats', data['stats'])
         lines = [f'等级：{data["level"]}（{data["exp"]}/{data["exp_to_next"]}）']
         for k in ('hp', 'atk', 'defense', 'agi', 'mp'):
-            base = data.get('base_stats', data['stats']).get(k, 0)
-            bonus = data.get('stat_bonus', {}).get(k, 0)
-            lines.append(f'{STAT_NAMES[k]}：{base:g}' + (f'（{bonus:+g}）' if bonus else ''))
-        lines.extend([f'暴击：{data["stats"].get("crit", 0):g}%/{data["stats"].get("crit_dmg", 0):g}%',
-                      f'闪避率：{data["stats"].get("dodge", 0):g}%', f'免伤：{data["stats"].get("dmg_reduce", 0):g}%'])
-        extra = {k: v for k, v in data['stats'].items() if v and k not in
-                 ('hp', 'atk', 'defense', 'agi', 'mp', 'crit', 'crit_dmg', 'dodge', 'dmg_reduce')}
-        lines.extend(stat_lines({**data, 'stats': extra}, owned=True))
-        lines.extend([f'伤害类型：{data["damage_label"]}', f'代币：{data["coins"]}', f'世界币：{data["world_coins"]}',
+            bonus = _int(stats.get(k, 0)) - _int(base.get(k, 0))
+            lines.append(f'{STAT_NAMES[k]}：{_int(base.get(k, 0))}' + (f'（{"+" if bonus > 0 else ""}{bonus}）' if bonus else ''))
+        lines.extend([f'暴击：{_int(stats.get("crit", 0))}%/{_int(stats.get("crit_dmg", 0))}%',
+                      f'闪避率：{_int(stats.get("dodge", 0))}%', f'免伤：{_int(stats.get("dmg_reduce", 0))}%',
+                      f'伤害类型：{data["damage_label"]}', f'代币：{data["coins"]}', f'世界币：{data["world_coins"]}',
                       f'体力：{data["stamina"]}/{data["special_stamina"]}', f'保底值：{data["pity"]}'])
         lines.extend(f'{label}：{item_name(data[slot], data[slot + "_enhance"])}' for slot, label in SLOT_LABELS.items())
         if data.get('set_details'):
-            lines.extend(['--------------------', '套装'])
+            lines.extend(['-' * 20, '套装'])
             for entry in data['set_details']:
                 lines.append(f'{entry["name"]} {entry["count"]}/{entry["total"]}')
                 for tier in entry['tiers']:
-                    lines.extend(f'[{tier["pieces"]}件套] {desc}（{"已生效" if tier["active"] else "未激活"}）'
-                                 for desc in tier['descriptions'])
+                    desc = '；'.join(tier['descriptions'])
+                    lines.append(f'[{tier["pieces"]}件套] {desc}（{"已生效" if tier["active"] else "未激活"}）')
         return code('玩家属性', lines)
     if key == 'profile':
         registered = datetime.fromtimestamp(data['created_at']).strftime('%Y-%m-%d %H:%M')

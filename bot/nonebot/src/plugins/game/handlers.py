@@ -104,4 +104,4 @@ async def handle_battle_click(bot: Bot, event: NoticeEvent, matcher: Matcher) ->
         while len(_seen) > 1000:
             _seen.popitem(last=False)
         await onebot.ack(bot, event)
-    await send_reply(matcher, event, show_detail(player, click=True), player)
+    await send_reply(matcher, event, show_detail(player, click=True, prefix=onebot.command_prefix()), player)
