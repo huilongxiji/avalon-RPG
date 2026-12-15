@@ -21,6 +21,8 @@ from avalon_server.domains.adventure.models import WorldBossRun
 from avalon_server.domains.adventure.repositories import WorldBossServiceRepository
 from avalon_server.infrastructure.models.game import WorldBossDay
 
+INITIAL_HP = 1_200_000  # 世界BOSS初始生命（设定 world_boss.hp 的默认值）
+
 
 class WorldBossService:
     """管理世界 BOSS 挑战（全服共用血量）、每日伤害排行和幂等奖励结算。"""
@@ -55,7 +57,7 @@ class WorldBossService:
 
     async def spawn_hp(self, day: date) -> int:
         """当天世界BOSS的生命上限：今天以前每天排行前 N 名（N 为排行榜名额）伤害之和取最大值，
-        乘以 hp_rank_pct%（默认 120%）；还没有历史排行时用设定里的 hp。"""
+        乘以 hp_rank_pct%（默认 120%）；不低于设定里的 hp（初始生命，默认 120 万）。"""
         conf = self._conf()
         top = max(1, int(self.tuning.value("world_boss_top_n")))
         rows = await self.repository.world_boss_damage.filter(day__lt=day, damage__gt=0).values_list(
@@ -65,16 +67,19 @@ class WorldBossService:
         for d, damage in rows:
             by_day[d].append(int(damage))
         best = max((sum(sorted(v, reverse=True)[:top]) for v in by_day.values()), default=0)
-        if best <= 0:
-            return max(1, int(conf.get("hp", 10**12)))
-        return max(1, int(best * conf.get("hp_rank_pct", 120) // 100))
+        floor = int(conf.get("hp", INITIAL_HP))
+        return max(1, floor, int(best * conf.get("hp_rank_pct", 120) // 100))
 
     async def boss_day(self, day: date, *, create: bool = True) -> WorldBossDay:
         """当天的世界BOSS（全服共用血量）。create=False 时不写库，没有记录就返回一个满血的临时对象。"""
         row = await self.repository.world_boss_days.get_or_none(day=day)
-        if row is not None:
-            return row
         max_hp = await self.spawn_hp(day)
+        if row is not None:
+            # 当天还没人打掉过血时，网站改了生命设定也立即生效
+            if create and int(row.hp) == int(row.max_hp) and not row.killer_id and int(row.max_hp) != max_hp:
+                row.max_hp = row.hp = max_hp
+                await self.repository.save(row, update_fields=["max_hp", "hp"])
+            return row
         if not create:
             return WorldBossDay(day=day, max_hp=max_hp, hp=max_hp, killer_id=None, killed_at=0)
         return await self.repository.world_boss_days.create(

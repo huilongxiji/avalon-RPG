@@ -317,6 +317,21 @@ def _world_boss(data: RuleData) -> tuple[RuleData, list[str], list[str]]:
     return replace(data, formulas=formulas, settings=settings), categories, changed
 
 
+def _world_boss_hp(data: RuleData) -> tuple[RuleData, list[str], list[str]]:
+    setting = next((x for x in data.settings if x.key == "world_boss"), None)
+    if setting is None or not isinstance(setting.value, dict):
+        raise ValueError("当前规则里没有设定 world_boss，补丁不适用")
+    if setting.value.get("hp") == 1_200_000:
+        return data, [], []
+    if setting.value.get("hp", 10**12) != 10**12:
+        raise ValueError("设定 world_boss 的生命已被改过，补丁不适用，请在网站上手动调整")
+    setting_def = next(d for d in SETTINGS if d.key == "world_boss")
+    value = {**setting.value, "hp": 1_200_000}
+    new_setting = setting.model_copy(update={"value": value, "description": setting_def.description})
+    settings = [new_setting if x.key == setting.key else x for x in data.settings]
+    return replace(data, settings=settings), ["settings"], ["设定 world_boss（初始生命 120 万）"]
+
+
 @dataclass(frozen=True)
 class RulePatch:
     title: str
@@ -342,5 +357,9 @@ PATCHES: dict[str, RulePatch] = {
         "世界BOSS攻击改为每 10 回合增加 100% 基础攻击并降低对手 2% 治疗量（累计）；"
         "设定补上共用血量倍率（历史最高前十总伤害的 120%）和击杀奖励（当前等级经验的 5%）",
         _world_boss,
+    ),
+    "2026-12-15-world-boss-hp": RulePatch(
+        "世界BOSS初始生命设为 120 万：每天生命取它与历史最高前十总伤害 120% 中较大的一个",
+        _world_boss_hp,
     ),
 }

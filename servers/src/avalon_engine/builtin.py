@@ -384,8 +384,8 @@ SETTINGS: list[SettingDef] = [
     ),
     SettingDef(
         key="world_boss",
-        value={"hp": 10**12, "atk": 50, "atk_growth_pct": 100, "growth_rounds": 10, "heal_down_pct": 2, "hp_rank_pct": 120, "kill_exp_pct": 5},
-        description="世界BOSS：没有历史排行时的生命、基础攻击、每 growth_rounds 回合攻击增长%和降低对手治疗%、"
+        value={"hp": 1_200_000, "atk": 50, "atk_growth_pct": 100, "growth_rounds": 10, "heal_down_pct": 2, "hp_rank_pct": 120, "kill_exp_pct": 5},
+        description="世界BOSS：初始生命（每天生命不低于它）、基础攻击、每 growth_rounds 回合攻击增长%和降低对手治疗%、"
         "生命取历史最高前十总伤害的 hp_rank_pct%、击杀奖励当前等级经验 kill_exp_pct%",
     ),
 ]

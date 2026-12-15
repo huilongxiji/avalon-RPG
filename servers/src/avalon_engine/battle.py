@@ -258,6 +258,7 @@ class BattleEvent:
     round_no: int = 0
     turn_index: int = 0  # 生成时已完成的出手数；不在出手中时按它决定显示位置
     phase: str = ""  # 触发时机
+    before: float = 0  # 改动前的当前属性（stat）
 
 
 @dataclass
@@ -789,11 +790,12 @@ class Battle:
         target = self._target(owner, action, "self")
         stat = action.args["stat"]
         value = self._value(action, "value", env)
+        before = target.stat(stat)
         if action.args.get("scope", "battle") == "panel":
             target.change_panel(stat, action.args["op"], value)
             self._record_event(
                 BattleEvent("stat", owner.side, effect.name, target.side, stat,
-                            "panel_" + str(action.args["op"]), value, target.stat(stat)),
+                            "panel_" + str(action.args["op"]), value, target.stat(stat), before=before),
                 ev,
             )
             return
@@ -804,7 +806,7 @@ class Battle:
         target.add_mod(stat, op, value, rounds, effect.id)
         self._record_event(
             BattleEvent("stat", owner.side, effect.name, target.side, stat, op, value,
-                        target.stat(stat), rounds),
+                        target.stat(stat), rounds, before=before),
             ev,
         )
 

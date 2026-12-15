@@ -141,6 +141,7 @@ class CombatEvent(View):
     round_no: int = 0
     turn_index: int = 0
     phase: str = ""
+    before: float = 0  # 属性改动前的当前值（stat）
 
 
 class CombatTurn(View):

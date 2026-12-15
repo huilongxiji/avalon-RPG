@@ -20,7 +20,7 @@ BATTLE_DEFAULTS = {
         "mp_pct": "mp",
     },
     "global_effects": ["shatter_rules", "opening_shield", "fire_rules", "magic_crit_mp"],
-    "world_boss": {"hp": 10**12, "atk": 50, "atk_growth_pct": 100, "growth_rounds": 10, "heal_down_pct": 2, "hp_rank_pct": 120, "kill_exp_pct": 5},
+    "world_boss": {"hp": 1_200_000, "atk": 50, "atk_growth_pct": 100, "growth_rounds": 10, "heal_down_pct": 2, "hp_rank_pct": 120, "kill_exp_pct": 5},
 }
 
 DEFAULTS = {

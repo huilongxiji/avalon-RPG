@@ -10,7 +10,7 @@ const activeTab = ref<'boss' | 'combat'>('boss')
 const BOSS = '世界 BOSS 战斗面板'
 const BOSS_RULES = '挑战与奖励结算'
 const bossFields: FieldSpec[] = [
-  { id: 'wb_hp', label: '没有历史排行时的生命', group: BOSS, setting: 'world_boss', path: 'hp', min: 1, max: 1e15, precision: 0 },
+  { id: 'wb_hp', label: '初始生命（每天生命不低于它）', group: BOSS, setting: 'world_boss', path: 'hp', min: 1, max: 1e15, precision: 0 },
   { id: 'wb_rank', label: '生命倍率：历史最高前十总伤害 ×（%）', group: BOSS, setting: 'world_boss', path: 'hp_rank_pct', min: 0, max: 1e6, precision: 0, fallback: 120 },
   { id: 'wb_atk', label: '基础攻击', group: BOSS, setting: 'world_boss', path: 'atk', min: 0, max: 1e12, precision: 0 },
   { id: 'wb_every', label: '成长间隔（回合）', group: BOSS, setting: 'world_boss', path: 'growth_rounds', min: 1, max: 100000, precision: 0, fallback: 10 },
@@ -63,7 +63,7 @@ onMounted(() => rules.refresh())
     </el-tabs>
     <SettingsPanel v-if="activeTab === 'boss'" :fields="bossFields" :groups="[BOSS, BOSS_RULES]">
       <p>
-        世界 BOSS 全服共用一条血：每天第一次挑战时，生命 = 今天以前每天排行榜前 N 名（N 为排行榜奖励名额数）累计伤害之和的最大值 × 生命倍率；还没有排行记录时用“没有历史排行时的生命”。
+        世界 BOSS 全服共用一条血：每天第一次挑战时，生命 = 今天以前每天排行榜前 N 名（N 为排行榜奖励名额数）累计伤害之和的最大值 × 生命倍率，且不低于“初始生命”（默认 120 万）。当天还没人打掉过血时，改了生命设定会立即生效。
         打出最后一击的玩家算击杀，获得当前等级升级所需经验的对应百分比；被击杀后当天不再刷新，次日重生。超管挑战不扣血量。
       </p>
       <p>
