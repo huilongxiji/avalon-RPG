@@ -74,6 +74,12 @@ class Tower(RequestBody):
     confirmed: bool = False
 
 
+class TowerPick(RequestBody):
+    """爬塔选装备：都不填时列出待选；填副本编号和序号就带出那一件。"""
+    dungeon_id: Positive | None = None
+    index: Positive | None = None
+
+
 class Listing(Quantity):
     unit_price: Annotated[int, Field(strict=True, gt=0, le=1_000_000_000)]
 
@@ -149,6 +155,7 @@ OPERATIONS = (
     Operation("dungeon", "POST", "/players/{openid}/dungeons/{id}/challenge", "副本挑战", Empty),
     Operation("tower_status", "GET", "/players/{openid}/tower", "爬塔次数和费用"),
     Operation("tower", "POST", "/players/{openid}/tower", "爬塔", Tower),
+    Operation("tower_pick", "POST", "/players/{openid}/tower/pick", "爬塔选装备", TowerPick),
     Operation("boss_status", "GET", "/players/{openid}/world-boss", "世界 BOSS 次数和冷却"),
     Operation("boss", "POST", "/players/{openid}/world-boss", "世界 BOSS 挑战", Empty),
     Operation("rank", "GET", "/world-boss/rank", "世界排行榜"),

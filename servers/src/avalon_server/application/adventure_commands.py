@@ -121,10 +121,22 @@ class AdventureCommands:
             else items
         )
 
+    async def _handle_tower_pick(
+        self,
+        key: str,
+        openid: str,
+        path: dict,
+        query: dict,
+        body: RequestBody | None,
+        superuser: bool,
+    ) -> Any:
+        return await self.tower.pick(openid, body.dungeon_id, body.index)
+
     def handlers(self):
         return {
             "dungeon": self._handle_dungeon,
             "tower": self._handle_tower,
+            "tower_pick": self._handle_tower_pick,
             "boss": self._handle_boss,
             "rank": self._handle_rank,
         }

@@ -132,14 +132,13 @@ class CatalogQueries:
                     }
                 )
         wallet = await self.players.get_panel(openid)
-        return {
-            "boxes": boxes,
-            "world_coins": wallet.world_coins if wallet else 0,
-            "world": [
-                {"id": n, "name": name, "price": self.tuning.value("world_shop_price")}
-                for (n, name) in enumerate(self.tuning.value("world_shop_items"), 1)
-            ],
-        }
+        world = [
+            {"id": n, "name": name, "price": self.tuning.value("world_shop_price")}
+            for (n, name) in enumerate(self.tuning.value("world_shop_items"), 1)
+        ]
+        exp = await self.props.shop_exp_status(openid)
+        world.append({"id": len(world) + 1, "name": "副本经验加成", "price": exp["price"], "kind": "exp", **exp})
+        return {"boxes": boxes, "world_coins": wallet.world_coins if wallet else 0, "world": world}
 
     def handlers(self):
         return {

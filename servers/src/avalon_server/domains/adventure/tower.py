@@ -14,10 +14,12 @@ if TYPE_CHECKING:
     from avalon_server.infrastructure.unit_of_work import CoreUnitOfWork
 from dataclasses import replace
 
+from avalon_contracts.errors import GameError
 from avalon_contracts.rules.monster import DungeonDef, MonsterDef
 from avalon_engine.battle import build_monster, fight
 from avalon_server.domains.adventure.models import TowerRun
 from avalon_server.domains.adventure.repositories import TowerServiceRepository
+from avalon_server.domains.common.constants import EQUIP_SLOTS
 
 
 class TowerService:
@@ -49,7 +51,7 @@ class TowerService:
         self.repository = repository
 
     async def tower_status(self, openid: str) -> tuple[str, int, int]:
-        """今天能不能爬塔：free / paid / full / no_stamina / no_user，当前体力，今天已用次数。"""
+        """今天能不能爬塔：free / paid / no_stamina / no_user，当前体力，今天已用次数。"""
         player = await self.state.get_player(openid)
         if player is None:
             return ("no_user", 0, 0)
@@ -58,8 +60,7 @@ class TowerService:
             player_id=openid, day=self.context.today()
         )
         (used, paid, bonus) = (row.used, row.paid, row.bonus_free) if row else (0, 0, 0)
-        if used >= self.tuning.value("tower_daily_limit") + bonus:
-            return ("full", stamina, used)
+        # 免费次数用完后可以一直花体力继续爬，不限次数
         if used - paid >= self.tuning.value("tower_free_runs") + bonus:
             return (
                 "no_stamina" if stamina < self.tuning.value("tower_extra_stamina") else "paid",
@@ -112,7 +113,18 @@ class TowerService:
         rng = self.context.game_rng()
         loot: list[str] = []
         prop_loot: list[str] = []
+        gear: dict[int, tuple[DungeonDef, list[str]]] = {}  # 每个副本掉的装备：最后每个副本只带出 1 件
         killed: list[tuple[DungeonDef, MonsterDef]] = []
+
+        def finish(exp: int, coins: int):
+            """每个副本只带出 1 件装备：只掉 1 件直接带出；掉了多件先记为待选，等玩家选。"""
+            for d, names in gear.values():
+                if len(names) == 1:
+                    loot.extend(names)
+                elif names:
+                    run.picks.append({"dungeon_id": d.id, "dungeon_name": d.name, "items": names})
+            return (exp, coins, loot, prop_loot)
+
         mark_exp = mark_coins = 0
         hp: int | None = None
         carry: dict | None = None
@@ -139,7 +151,7 @@ class TowerService:
                     )
                     (run.outcome, run.lost_at) = ("lost", d)
                     (exp, coins) = self.payout(killed)
-                    return (exp + mark_exp, coins + mark_coins, loot, prop_loot)
+                    return finish(exp + mark_exp, coins + mark_coins)
                 heal = (
                     (result.player_max_hp - result.player_hp)
                     * self.tuning.value("heal_percent").get(m.kind, 0)
@@ -157,7 +169,11 @@ class TowerService:
                     mark_bonus=mark,
                 )
                 props_won = self.catalog.roll_prop_loot(m, keep=keep)
-                loot.extend(equip)
+                for name in equip:
+                    if self.context.item_slot(name) in EQUIP_SLOTS:
+                        gear.setdefault(d.id, (d, []))[1].append(name)
+                    else:
+                        loot.append(name)
                 prop_loot.extend(props_won)
                 killed.append((d, m))
                 if mark:
@@ -175,9 +191,54 @@ class TowerService:
         (exp, coins) = self.payout(killed)
         if not started:
             run.outcome = "empty"
-            return (0, 0, loot, prop_loot)
+            return finish(0, 0)
         run.outcome = "cleared"
-        return (exp + mark_exp, coins + mark_coins, loot, prop_loot)
+        return finish(exp + mark_exp, coins + mark_coins)
+
+    def _best(self, names: list[str]) -> str:
+        """自动带出时选基础价格最高的一件（同价取先掉的）。"""
+        def price(name: str) -> int:
+            item = self.context.item_by_name(name)
+            return int(item.price) if item is not None else 0
+        return max(names, key=price)
+
+    async def pending_picks(self, openid: str) -> list[dict]:
+        rows = await self.repository.tower_pick.filter(player_id=openid).order_by("dungeon_id")
+        return [{"dungeon_id": r.dungeon_id, "dungeon_name": r.dungeon_name, "items": list(r.items)} for r in rows]
+
+    async def _auto_pick(self, openid: str):
+        """上次爬塔没选的副本：自动带出价格最高的那件。"""
+        rows = await self.repository.tower_pick.filter(player_id=openid).order_by("dungeon_id")
+        if not rows:
+            return ([], None)
+        picks = [{"dungeon_id": r.dungeon_id, "dungeon_name": r.dungeon_name, "name": self._best(list(r.items))}
+                 for r in rows]
+        grant = await self.dungeon.grant_dungeon_rewards(openid, 0, 0, [(p["name"], 1) for p in picks])
+        if not grant.ok:
+            raise LookupError("grant")
+        await self.repository.tower_pick.filter(player_id=openid).delete()
+        return (picks, grant)
+
+    async def pick(self, openid: str, dungeon_id: int | None, index: int | None) -> dict:
+        """爬塔选装备：不带参数列出待选；带副本编号和序号就带出那一件，这个副本的其他装备放弃。"""
+        async with self.uow.transaction():
+            if not await self.players.user_exists(openid):
+                raise GameError("no_user")
+            if dungeon_id is None:
+                return {"picks": await self.pending_picks(openid)}
+            row = await self.repository.tower_pick.get_or_none(player_id=openid, dungeon_id=dungeon_id)
+            if row is None:
+                raise GameError("no_pick", dungeon_id=dungeon_id, picks=await self.pending_picks(openid))
+            items = list(row.items)
+            if index is None or not 1 <= index <= len(items):
+                raise GameError("bad_index", dungeon_id=dungeon_id, dungeon_name=row.dungeon_name, items=items)
+            name = items[index - 1]
+            grant = await self.dungeon.grant_dungeon_rewards(openid, 0, 0, [(name, 1)])
+            if not grant.ok:
+                raise GameError(grant.error or "invalid")
+            await self.repository.delete(row)
+            return {"name": name, "dungeon_id": dungeon_id, "dungeon_name": row.dungeon_name, "grant": grant,
+                    "picks": await self.pending_picks(openid)}
 
     async def climb(self, openid: str, *, confirmed: bool = True) -> TowerRun:
         async with self.uow.transaction():
@@ -211,6 +272,7 @@ class TowerService:
                 run.stamina = remaining
             self.dungeon.occupy(openid)
             try:
+                (run.auto_picks, run.auto_grant) = await self._auto_pick(openid)
                 year = await self.sponsor.year_card_active(openid)
                 gem = await self.sponsor.equipped_gem(openid)
                 spec = await self.panel.battle_spec(
@@ -232,6 +294,8 @@ class TowerService:
                     raise LookupError("grant")
                 extras = [await self.dungeon.grant_prop_drop(openid, name, 1) for name in prop_loot]
                 run.grant = replace(grant, items=grant.items + tuple(extras)) if extras else grant
+                for pick in run.picks:
+                    await self.repository.tower_pick.create(player_id=openid, **pick)
                 await self.commit_tower_run(openid, paid)
             except BaseException:
                 self.dungeon.release(openid)

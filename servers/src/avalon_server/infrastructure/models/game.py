@@ -227,6 +227,35 @@ class BagExpand(Model):
         unique_together = (("player", "gem_name"),)
 
 
+class ShopExpBonus(Model):
+    """世界币商城买的副本经验加成：累计购买次数，每次加成见设定 world_shop_exp。"""
+
+    player = fields.OneToOneField(
+        "core.Player", related_name="shop_exp_bonus", on_delete=fields.CASCADE, primary_key=True
+    )
+    bought = fields.IntField(default=0)
+
+    class Meta:
+        table = "shop_exp_bonus"
+
+
+class TowerPick(Model):
+    """爬塔待选装备：一个副本掉了多件装备时只能带出 1 件，玩家选之前先记在这里。"""
+
+    id = fields.IntField(primary_key=True)
+    player = fields.ForeignKeyField(
+        "core.Player", related_name="tower_picks", on_delete=fields.CASCADE
+    )
+    dungeon_id = fields.IntField()
+    dungeon_name = fields.CharField(max_length=128)
+    items = fields.JSONField()
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "tower_picks"
+        unique_together = (("player", "dungeon_id"),)
+
+
 class WorldBossDaily(Model):
     id = fields.IntField(primary_key=True)
     player = fields.ForeignKeyField(

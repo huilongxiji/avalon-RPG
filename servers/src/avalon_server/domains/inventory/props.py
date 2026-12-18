@@ -151,12 +151,59 @@ class PropService:
             total = await self.stock.add_warehouse(openid, found.id, quantity)
         return BuyResult(ok=True, name=found.name, cost=total_cost, coins=coins, quantity=total)
 
+    async def shop_exp_status(self, openid: str) -> dict:
+        """世界币商城的副本经验加成：已买次数、当前等级最多可买次数（等级 ÷ 每多少级）、现在一共加成多少 %。"""
+        conf = self.tuning.value("world_shop_exp")
+        player = await self.state.get_player(openid)
+        row = await self.repository.shop_exp.get_or_none(player_id=openid)
+        bought = int(row.bought) if row else 0
+        level = int(player.level) if player else 0
+        return {"price": int(conf["price"]), "pct": int(conf["pct"]), "levels": int(conf["levels"]),
+                "bought": bought, "limit": level // max(1, int(conf["levels"])), "level": level,
+                "exp_pct": bought * int(conf["pct"])}
+
+    async def shop_exp_pct(self, openid: str) -> int:
+        """副本经验额外加成 %（世界币商城买的，永久）。"""
+        row = await self.repository.shop_exp.get_or_none(player_id=openid)
+        return int(row.bought) * int(self.tuning.value("world_shop_exp")["pct"]) if row else 0
+
+    async def _buy_shop_exp(self, openid: str, quantity: int) -> WorldShopResult:
+        name = "副本经验加成"
+        async with self.uow.transaction():
+            if not await self.repository.player.exists(openid=openid):
+                return WorldShopResult(ok=False, error="no_user")
+            status = await self.shop_exp_status(openid)
+            detail = {"name": name, "kind": "exp", "quantity": quantity, "bought": status["bought"],
+                      "limit": status["limit"], "level": status["level"], "exp_pct": status["exp_pct"],
+                      "levels": status["levels"]}
+            if status["bought"] + quantity > status["limit"]:
+                return WorldShopResult(ok=False, error="limit", **detail)
+            balance = int((await self.state.wallet(openid)).world_coins)
+            cost = status["price"] * quantity
+            if balance < cost:
+                return WorldShopResult(ok=False, error="no_coins", cost=cost, world_coins=balance, **detail)
+            await self.wallet.credit_world_coins(openid, -cost)
+            row = await self.repository.shop_exp.get_or_none(player_id=openid)
+            if row is None:
+                row = await self.repository.shop_exp.create(player_id=openid, bought=quantity)
+            else:
+                row.bought = int(row.bought) + quantity
+                await self.repository.save(row, update_fields=["bought"])
+            bought = int(row.bought)
+            return WorldShopResult(
+                ok=True, name=name, kind="exp", quantity=quantity, cost=cost, world_coins=balance - cost,
+                bought=bought, limit=status["limit"], level=status["level"], exp_pct=bought * status["pct"],
+                levels=status["levels"],
+            )
+
     async def buy_world_prop(self, openid: str, index: int, quantity: int = 1) -> WorldShopResult:
-        """世界币商城：1=强化道具随机礼盒、2=副本道具随机礼盒，单价 10 世界币。"""
-        if index not in (1, 2):
+        """世界币商城：1=强化道具随机礼盒、2=副本道具随机礼盒（单价见设定），3=永久副本经验加成。"""
+        if index not in (1, 2, 3):
             return WorldShopResult(ok=False, error="bad_index")
         if _bad(quantity):
             return WorldShopResult(ok=False, error="bad_qty")
+        if index == 3:
+            return await self._buy_shop_exp(openid, quantity)
         name = self.tuning.value("world_shop_items")[index - 1]
         async with self.uow.transaction():
             if not await self.repository.player.exists(openid=openid):

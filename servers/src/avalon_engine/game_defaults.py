@@ -50,6 +50,8 @@ DEFAULTS = {
     "tower_daily_limit": 3,
     "world_shop_price": 10,
     "world_shop_items": ("强化道具随机礼盒", "副本道具随机礼盒"),
+    # 世界币商城的永久副本经验加成：单价、每次加成 %、每多少级可多买 1 次
+    "world_shop_exp": {"price": 50, "pct": 2, "levels": 5},
     "enhance_box_pool": (
         ("补签符", 16),
         ("世界经验药（小）", 15),
@@ -106,7 +108,7 @@ DEFAULTS = {
     "explore_exp_pct": 20,
     "explore_coin_pct": 40,
     "heal_percent": {"normal": 20, "elite": 30, "boss": 50},
-    "drop_keep": {"normal": 20, "elite": 30, "boss": 50},
+    "drop_keep": {"normal": 50, "elite": 50, "boss": 50},
     "fragment_cost": 9,
     "equip_kind_weights": (("normal", 60), ("elite", 30), ("boss", 10)),
     "boss_every": 8,
@@ -141,6 +143,7 @@ LABELS = {
     "world_boss_settle_hour": "世界 BOSS 结算小时",
     "world_boss_cooldown": "世界 BOSS 冷却秒数",
     "world_shop_price": "世界币商城单价",
+    "world_shop_exp": "世界币商城副本经验加成：单价、每次加成%、每多少级可多买1次",
     "easter_codes": "每位玩家限兑一次的彩蛋码",
     "bag_expand_slots": "每次扩容增加格数",
     "bag_expand_coin": "每次扩容代币",
@@ -159,7 +162,7 @@ LABELS = {
     "market_min_percent": "市场最低售价百分比",
     "hp_per_level": "每级增加生命",
     "atk_per_level": "每级增加攻击",
-    "tower_daily_limit": "每日爬塔次数上限",
+    "tower_daily_limit": "每日爬塔次数上限（已不再使用：免费次数用完后花体力继续，不限次数）",
     "world_shop_items": "世界币商城商品",
     "enhance_box_pool": "强化礼盒奖池及权重",
     "dungeon_box_pool": "副本礼盒奖池及权重",
@@ -191,7 +194,7 @@ LABELS = {
     "explore_exp_pct": "探索经验奖励百分比",
     "explore_coin_pct": "探索代币奖励百分比",
     "heal_percent": "各类怪物战后恢复百分比",
-    "drop_keep": "各类怪物装备掉落保留百分比",
+    "drop_keep": "爬塔各类怪物掉率保留百分比（在最终掉率上独立相乘）",
     "fragment_cost": "合成礼盒碎片数量",
     "equip_kind_weights": "礼盒装备类型及权重",
     "boss_every": "赞助宝石必遇首领间隔",
@@ -333,6 +336,8 @@ def validate_settings(settings: dict) -> list[str]:
                 problems.append(f"设定 {key} 的总权重必须大于 0")
             if [v[0] for v in data] != [v[0] for v in default]:
                 problems.append(f"设定 {key} 只能修改权重，不能更改奖池物品或类型")
+        if key == "world_shop_exp" and (data["price"] < 1 or data["levels"] < 1 or data["pct"] < 0):
+            problems.append("设定 world_shop_exp 的单价、等级间隔至少为 1，加成不能为负数")
         if key == "world_shop_items" and list(data) != list(default):
             problems.append("商城设定只能使用已支持的商品")
         if key == "world_boss_reward_tiers":
@@ -342,7 +347,6 @@ def validate_settings(settings: dict) -> list[str]:
     merged = {**DEFAULTS, **settings}
     for low, high in [
         ("temper_roll_min", "temper_roll_max"),
-        ("tower_free_runs", "tower_daily_limit"),
     ]:
         if (
             isinstance(merged[low], (int, float))

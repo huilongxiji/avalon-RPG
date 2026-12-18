@@ -1,6 +1,6 @@
 # 玩家 API 与指令对照
 
-本表从源项目的玩家接口与机器人指令说明整理，适用于当前后端与 NoneBot 代码。共享 `OPERATIONS` 定义 44 个玩家/管理/机器人 HTTP 操作；机器人另有本地帮助与战报缓存指令。这里描述代码入口，不表示已完成真实 QQ 收发验收。
+本表从源项目的玩家接口与机器人指令说明整理，适用于当前后端与 NoneBot 代码。共享 `OPERATIONS` 定义 45 个玩家/管理/机器人 HTTP 操作；机器人另有本地帮助与战报缓存指令。这里描述代码入口，不表示已完成真实 QQ 收发验收。
 
 Vue 网站与 NoneBot 已对接统一后端；新版数据库初始化只装入版本化规则种子，不转换旧玩家、账号和历史数据。
 源项目的独立集成验收工具没有迁入，实际运行边界见 [架构与迁移范围](架构与迁移范围.md)。本文件只列玩家与机器人相关操作，网站账号、规则管理、统计及模拟接口以 API 当前 `/openapi.json` 为准。
@@ -40,10 +40,11 @@ Vue 网站与 NoneBot 已对接统一后端；新版数据库初始化只装入�
 | `prop_use` | `POST /players/{openid}/props/use` | 使用道具及跨界挑战 | 已使用：使用 |
 | `prop_craft` | `POST /players/{openid}/props/craft` | 道具合成 | 已使用：道具合成 |
 | `redeem` | `POST /players/{openid}/props/redeem` | 兑换码 | 已使用：兑换 |
-| `shop_buy` | `POST /players/{openid}/shop/buy` | 商城购买 | 已使用：商城 |
+| `shop_buy` | `POST /players/{openid}/shop/buy` | 商城购买；世界币 3 号为永久副本经验加成（设定 world_shop_exp：默认 50 世界币一次、每次 +2%、累计可买次数 = 等级 ÷ 5） | 已使用：商城 |
 | `dungeon` | `POST /players/{openid}/dungeons/{id}/challenge` | 副本挑战 | 已使用：副本 |
 | `tower_status` | `GET /players/{openid}/tower` | 爬塔次数和费用 | 未直接使用：已实现，机器人使用爬塔接口返回的状态/确认 |
-| `tower` | `POST /players/{openid}/tower` | 爬塔 | 已使用：爬塔 |
+| `tower` | `POST /players/{openid}/tower` | 爬塔（掉率在最终掉率上独立乘以 drop_keep，默认 50%；每个副本掉多件装备时记为待选；免费次数用完后花体力继续，不限次数） | 已使用：爬塔 |
+| `tower_pick` | `POST /players/{openid}/tower/pick` | 爬塔选装备：请求体都不填列出待选；填 `dungeon_id`、`index` 带出那一件，这个副本的其他装备放弃。没选的副本在下次爬塔开始前自动带出基础价格最高的一件 | 已使用：爬塔选择 |
 | `boss_status` | `GET /players/{openid}/world-boss` | 世界 BOSS 次数和冷却 | 未直接使用：已实现，机器人直接挑战，失败返回次数/冷却 |
 | `boss` | `POST /players/{openid}/world-boss` | 世界 BOSS 挑战 | 已使用：世界BOSS |
 | `rank` | `GET /world-boss/rank` | 世界排行榜 | 已使用：世界排行榜 |
@@ -96,6 +97,7 @@ Vue 网站与 NoneBot 已对接统一后端；新版数据库初始化只装入�
 | `副本图鉴 <编号>` | — | 玩家 | `dungeon_guide` | 战斗战报 | `/副本图鉴 1` | `battle.handle_dungeon_guide` |
 | `战报详情` | — | 玩家 | 机器人缓存的最近一次副本/爬塔战报，无新增 HTTP 操作；与旧版一样一次发完、不分页 | 战斗战报 | `/战报详情` | `battle.handle_battle_detail` |
 | `爬塔` | — | 玩家 | `tower` | 战斗战报 | `/爬塔` | `battle.handle_tower` |
+| `爬塔选择 [副本编号 序号]` | — | 玩家 | `tower_pick` | 战斗战报 | `/爬塔选择 3 1` | 新增 |
 | `世界BOSS` | `世界boss` | 玩家 | `boss` | 战斗战报 | `/世界BOSS` | `battle.handle_world_boss` |
 | `世界排行榜` | — | 玩家 | `rank` | 战斗战报 | `/世界排行榜` | `battle.handle_world_rank` |
 | `市场` | — | 玩家 | `market` | 市场交易 | `/市场` | `market.handle_market` |

@@ -332,6 +332,19 @@ def _world_boss_hp(data: RuleData) -> tuple[RuleData, list[str], list[str]]:
     return replace(data, settings=settings), ["settings"], ["设定 world_boss（初始生命 120 万）"]
 
 
+def _tower_drop(data: RuleData) -> tuple[RuleData, list[str], list[str]]:
+    setting = next((x for x in data.settings if x.key == "drop_keep"), None)
+    target = {"normal": 50, "elite": 50, "boss": 50}
+    if setting is None or setting.value == target:
+        return data, [], []
+    if setting.value != {"normal": 20, "elite": 30, "boss": 50}:
+        raise ValueError("设定 drop_keep 已被改过，补丁不适用，请在网站上手动调整")
+    setting_def = next((d for d in SETTINGS if d.key == "drop_keep"), None)
+    update = {"value": target} | ({"description": setting_def.description} if setting_def else {})
+    settings = [setting.model_copy(update=update) if x.key == "drop_keep" else x for x in data.settings]
+    return replace(data, settings=settings), ["settings"], ["设定 drop_keep（爬塔掉率统一保留 50%）"]
+
+
 @dataclass(frozen=True)
 class RulePatch:
     title: str
@@ -361,5 +374,9 @@ PATCHES: dict[str, RulePatch] = {
     "2026-12-15-world-boss-hp": RulePatch(
         "世界BOSS初始生命设为 120 万：每天生命取它与历史最高前十总伤害 120% 中较大的一个",
         _world_boss_hp,
+    ),
+    "2026-12-18-tower-drop": RulePatch(
+        "爬塔掉率衰减统一为 -50%：普通、精英、首领的掉率都保留 50%，在最终掉率上独立相乘",
+        _tower_drop,
     ),
 }

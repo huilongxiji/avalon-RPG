@@ -268,6 +268,7 @@ class DungeonService:
         )
         assert spec is not None
         (item_exp_pct, item_drop_pct) = self.panel.item_bonuses(await self.panel.worn_items(openid))
+        item_exp_pct += await self.props.shop_exp_pct(openid)  # 世界币商城买的永久副本经验加成
         rules = self.context.rules()
         rng = self.context.game_rng()
         monster: MonsterDef | None = None
@@ -400,12 +401,8 @@ class DungeonService:
         hidden_bless = self._bless_step(steps, gem, player.level, hidden.level)
         if second.won:
             mark = self.panel.kill_mark_pct(spec, second.foe_stacks, second.won)
-            hidden_loot = self.catalog.roll_loot(
-                hidden,
-                special_bonus=self.gem_drop(gem),
-                gear_bonus=item_drop_pct + year_drop + charm_gear,
-                mark_bonus=mark,
-            )
+            # 隐秘BOSS只按基础掉率：装备掉率（装备、年卡、幸运符、沉沦印记）和特殊掉率（定制宝石）都不加成
+            hidden_loot = self.catalog.roll_loot(hidden)
             hidden_props = self.catalog.roll_prop_loot(hidden)
             e_bonus = item_exp_pct + mark + year_exp + hidden_bless + charm_exp
             c_bonus = mark + year_coin + charm_coin

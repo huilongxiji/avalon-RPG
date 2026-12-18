@@ -381,10 +381,11 @@ class AdventureRules:
         gear_bonus: int = 0,
         mark_bonus: int = 0,
     ) -> list[str]:
-        """最终掉率 = 基础掉率 × 装备掉率 × 特殊掉率（规则见旧版 catalog.roll_loot）。"""
+        """最终掉率 = 基础掉率 × 装备掉率 × 特殊掉率（规则见旧版 catalog.roll_loot）。
+        keep（爬塔掉率保留 %）在最终掉率上独立相乘，不和特殊掉率相加。"""
         dropped: list[str] = []
         for entry in m.rewards:
-            special = special_bonus + keep - 100
+            special = special_bonus
             bonus = special
             found = self.context.item_by_name(entry.name)
             if found is not None and found.slot in EQUIP_SLOTS and (found.slot != "gem"):
@@ -392,6 +393,7 @@ class AdventureRules:
             final = _kept_roll(entry.chance, 100) + _kept_roll(entry.chance, bonus)
             if special_bonus > 0 and 0 < final < DROP_ROLL_SCALE // 100:
                 final = DROP_ROLL_SCALE // 100
+            final = final * keep // 100
             if self.context.random.randrange(DROP_ROLL_SCALE) < final:
                 dropped.append(entry.name)
         if guarantee_equip and (not any((self.is_box_equipment(name) for name in dropped))):

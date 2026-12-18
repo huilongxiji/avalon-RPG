@@ -9,6 +9,7 @@ from avalon_server.infrastructure.models.game import (
     Player,
     PropBuff,
     RedeemCode,
+    ShopExpBonus,
     WarehouseItem,
 )
 
@@ -31,6 +32,7 @@ class PropServiceRepository(RecordWriter):
         self.player: ModelRepository[Player] = ModelRepository(Player)
         self.prop_buff: ModelRepository[PropBuff] = ModelRepository(PropBuff)
         self.redeem_code: ModelRepository[RedeemCode] = ModelRepository(RedeemCode)
+        self.shop_exp: ModelRepository[ShopExpBonus] = ModelRepository(ShopExpBonus)
         self.warehouse_item: ModelRepository[WarehouseItem] = ModelRepository(WarehouseItem)
 
 

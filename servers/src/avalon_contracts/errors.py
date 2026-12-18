@@ -55,6 +55,8 @@ ERROR_MESSAGES: dict[str, str] = {
     "own_listing": "不能购买自己上架的商品",
     "personal": "定制宝石不能上架",
     "week_full": "本周上架次数已用完",
+    "limit": "购买次数已达上限",
+    "no_pick": "这个副本没有待选的装备",
     "dup_item": "已经有同名装备",
     "exists": "已经有同名定制宝石",
     # 角色与资源

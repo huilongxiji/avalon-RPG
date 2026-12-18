@@ -315,6 +315,12 @@ class WorldShopResult:
     quantity: int = 0
     cost: int = 0
     world_coins: int = 0
+    kind: str = ""        # exp：副本经验加成；空：礼盒道具
+    bought: int = 0       # 经验加成：累计已买次数
+    limit: int = 0        # 经验加成：当前等级最多可买次数
+    exp_pct: int = 0      # 经验加成：现在一共加成多少 %
+    level: int = 0        # 经验加成：当前等级
+    levels: int = 0       # 经验加成：每多少级可多买 1 次
 
 
 @dataclass(frozen=True)

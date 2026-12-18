@@ -80,6 +80,9 @@ class TowerRun:
     fights: list[dict[str, Any]] = field(default_factory=list)
     grant: DungeonRewardResult | None = None
     cooldown_left: int = 0
+    picks: list[dict[str, Any]] = field(default_factory=list)  # 这次待选的装备：每个副本选 1 件
+    auto_picks: list[dict[str, Any]] = field(default_factory=list)  # 上次没选、这次自动带出的装备
+    auto_grant: DungeonRewardResult | None = None
 
 
 @dataclass(frozen=True)

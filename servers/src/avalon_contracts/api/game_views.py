@@ -210,6 +210,12 @@ class TowerFight(View):
     drops: list[str]
 
 
+class TowerPickEntry(View):
+    dungeon_id: int
+    dungeon_name: str
+    items: list[str]
+
+
 class TowerRun(View):
     ok: bool
     status: str
@@ -220,6 +226,18 @@ class TowerRun(View):
     lost_at: DungeonDef | None
     fights: list[TowerFight]
     grant: result.DungeonRewardResult | None
+    picks: list[TowerPickEntry] = []          # 这次待选的装备：每个副本选 1 件
+    auto_picks: list[dict[str, Any]] = []     # 上次没选、这次自动带出的装备（每项：dungeon_id、dungeon_name、name）
+    auto_grant: result.DungeonRewardResult | None = None
+
+
+class TowerPickView(View):
+    """爬塔选装备的结果：name 为空时只是列出待选。"""
+    picks: list[TowerPickEntry] = []
+    name: str = ""
+    dungeon_id: int = 0
+    dungeon_name: str = ""
+    grant: result.DungeonRewardResult | None = None
 
 
 class BossRun(View):
@@ -337,7 +355,7 @@ RESPONSES = {
     'craft': CraftView, 'expand': result.BagExpandResult, 'warehouse': list[result.WarehouseRow],
     'prop_use': PropUse, 'prop_craft': result.PropResult, 'redeem': result.PropResult,
     'shop_buy': ShopPurchase, 'dungeon': DungeonRun,
-    'tower_status': TowerStatus, 'tower': TowerRun, 'boss_status': BossStatus, 'boss': BossRun,
+    'tower_status': TowerStatus, 'tower': TowerRun, 'tower_pick': TowerPickView, 'boss_status': BossStatus, 'boss': BossRun,
     'rank': list[RankRow] | RankView, 'market': list[result.MarketListingView] | MarketView, 'market_detail': MarketDetail,
     'listing': result.MarketOpResult, 'buy': result.MarketOpResult, 'cancel': result.MarketOpResult,
     'dungeons': list[DungeonGuide], 'dungeon_guide': DungeonGuide, 'item': ItemDetail,

@@ -4,6 +4,7 @@ from avalon_server.domains.repository import ModelRepository, RecordWriter
 from avalon_server.infrastructure.models.game import (
     Player,
     TowerDaily,
+    TowerPick,
     WorldBossDaily,
     WorldBossDamage,
     WorldBossDay,
@@ -16,6 +17,7 @@ class TowerServiceRepository(RecordWriter):
 
     def __init__(self) -> None:
         self.tower_daily: ModelRepository[TowerDaily] = ModelRepository(TowerDaily)
+        self.tower_pick: ModelRepository[TowerPick] = ModelRepository(TowerPick)
 
 
 class WorldBossServiceRepository(RecordWriter):
