@@ -191,14 +191,32 @@ def dungeon_card(run: dict) -> str:
     return '\n'.join(lines)
 
 
-def tower_card(data: dict) -> str:
+def tower_card(data: dict, prefix: str = '') -> str:
     head = (f'- 消耗体力 **{data.get("cost", 0)}** · 剩余 **{data["stamina"]}**' if data.get('paid')
             else f'- 今日第 **{data["used"] + 1}** 次')
     outcome = {'cleared': '**通关**', 'empty': '没有可挑战的怪物'}.get(data['outcome'])
     if outcome is None:
         lost = data.get('lost_at') or {}
         outcome = f'战败于 **{lost.get("id")}.{lost.get("name")}**'
-    return '\n'.join(['### 爬塔', '', head, f'- {outcome}', *grant_lines(data.get('grant'))])
+    lines = ['### 爬塔', '', head, f'- {outcome}', *grant_lines(data.get('grant'))]
+    if data.get('auto_picks'):
+        lines.append('- 上次没选，已自动带出：' + '、'.join(
+            f'**{p["dungeon_id"]}.{p["dungeon_name"]} {p["name"]}**' for p in data['auto_picks']))
+    lines.extend(pick_lines(data.get('picks') or [], prefix))
+    return '\n'.join(lines)
+
+
+def pick_lines(picks: list[dict], prefix: str) -> list[str]:
+    """待选装备：每个副本只能带出 1 件。"""
+    if not picks:
+        return []
+    lines = ['- 待选装备（每个副本只能带出 1 件）：']
+    lines.extend(f'- {p["dungeon_id"]}.{p["dungeon_name"]}：' + '、'.join(f'{n}.{name}' for n, name in enumerate(p['items'], 1))
+                 for p in picks)
+    first = picks[0]
+    lines.extend(['', f'> 发送「{prefix}爬塔选择 副本编号 序号」带出一件，例如「{prefix}爬塔选择 {first["dungeon_id"]} 1」；'
+                      '不选的话下次爬塔前自动带出价格最高的'])
+    return lines
 
 
 def boss_rewards(rules: dict) -> list[str]:
@@ -233,6 +251,13 @@ def boss_card(data: dict) -> str:
     if not data.get('superuser') and 'remaining_attempts' in data:
         lines.extend([f'- 今日剩余挑战次数 **{data["remaining_attempts"]}**', f'- 下次挑战冷却 **{data["cooldown"]}** 秒'])
     return '\n'.join([*lines, '', *boss_rewards(rules)])
+
+
+def world_row(row: dict) -> str:
+    if row.get('kind') == 'exp':
+        return (f'{row["id"]}. 永久副本经验 +{row["pct"]}% {row["price"]}世界币'
+                f'（已买 {row["bought"]}/{row["limit"]} 次，现有 +{row["exp_pct"]}%，每 {row["levels"]} 级可多买 1 次）')
+    return f'{row["id"]}. {row["name"]} {row["price"]}世界币'
 
 
 # ---------------------------------------------------------------- 成功结果
@@ -381,7 +406,7 @@ def render(key: str, data, ctx: Ctx) -> Reply:
         if ctx.query.get('kind') == 'world':
             rows = data['world']
             lines = ['### 商城 世界币', '', f'- 世界币余额 **{data.get("world_coins", 0)}**', '',
-                     *[f'{r["id"]}. {r["name"]} {r["price"]}世界币' for r in rows], '',
+                     *[world_row(r) for r in rows], '',
                      f'> 用法: 商城 世界币 <{"|".join(str(r["id"]) for r in rows)}> [数量]']
         else:
             lines = ['### 商城 土罐', '']
@@ -394,6 +419,9 @@ def render(key: str, data, ctx: Ctx) -> Reply:
     if key == 'shop_buy':
         qty = body.get('quantity', 1)
         world = body.get('kind') == 'world'
+        if data.get('kind') == 'exp':
+            return text(f'购买成功，永久副本经验加成×{qty}，现在共 +{data["exp_pct"]}%（已买 {data["bought"]}/{data["limit"]} 次），'
+                        f'花费{data["cost"]}世界币，剩余{data["world_coins"]}')
         return text(f'购买成功，获得{data["name"]}×{qty}，仓库现有{data["quantity"]}个，'
                     f'花费{data["cost"]}{"世界币" if world else ""}，剩余{data["world_coins" if world else "coins"]}')
     if key == 'redeem':
@@ -408,7 +436,16 @@ def render(key: str, data, ctx: Ctx) -> Reply:
     if key == 'dungeon':
         return card(dungeon_card(data), detail_button(ctx.openid))
     if key == 'tower':
-        return card(tower_card(data), detail_button(ctx.openid))
+        return card(tower_card(data, prefix), detail_button(ctx.openid))
+    if key == 'tower_pick':
+        if not data.get('name'):
+            if not data.get('picks'):
+                return text('没有待选的装备')
+            return card('\n'.join(['### 爬塔待选装备', '', *pick_lines(data['picks'], prefix)]))
+        lines = ['### 爬塔选择', '', f'- 带出 **{data["name"]}**（{data["dungeon_id"]}.{data["dungeon_name"]}），这个副本的其他装备已放弃']
+        lines.extend(item_lines(data['grant'])[1:] if data.get('grant') else [])
+        lines.extend(pick_lines(data.get('picks') or [], prefix))
+        return card('\n'.join(lines))
     if key == 'boss':
         return card(boss_card(data))
     if key == 'rank':
@@ -672,6 +709,8 @@ def error(key: str, code_: str, message: str, detail: dict, ctx: Ctx) -> Reply:
         qty = body.get('quantity', 1)
         if body.get('kind') == 'world':
             table = {'bad_index': '没有这个商品', 'unknown': '商品还没准备好，请稍后再试',
+                     'limit': f'购买次数已达上限：{d.get("level", 0)} 级最多买 {d.get("limit", 0)} 次，已买 {d.get("bought", 0)} 次'
+                              f'（每 {d.get("levels", 5)} 级可多买 1 次）',
                      'no_world_coins': f'世界币不足，购买{name}×{qty}需要 {d.get("cost", 0)}，当前 {d.get("world_coins", 0)}',
                      'no_coins': f'世界币不足，购买{name}×{qty}需要 {d.get("cost", 0)}，当前 {d.get("world_coins", 0)}'}
         else:
@@ -681,6 +720,11 @@ def error(key: str, code_: str, message: str, detail: dict, ctx: Ctx) -> Reply:
                      'no_coins': f'代币不足，购买{name}×{qty}需要 {d.get("cost", 0)}，当前 {d.get("coins", 0)}'}
     elif key == 'redeem':
         table = {'unknown': '兑换码无效', 'used': '这个兑换码已经兑换过'}
+    elif key == 'tower_pick':
+        items = '、'.join(f'{n}.{name}' for n, name in enumerate(d.get('items') or [], 1))
+        table = {'no_pick': f'{d.get("dungeon_id", "")} 号副本没有待选的装备，发送「{ctx.prefix}爬塔选择」查看待选',
+                 'bad_index': f'没有这个序号，{d.get("dungeon_id", "")}.{d.get("dungeon_name", "")} 可选：{items}',
+                 'kinds_full': kinds}
     elif key in ('dungeon', 'dungeon_guide'):
         table = {'no_dungeon': '没有这个副本', 'not_found': '没有这个副本',
                  'no_stamina': f'体力不足，需要 {d.get("stamina", 0)}，当前 {d.get("remaining", 0)}'}

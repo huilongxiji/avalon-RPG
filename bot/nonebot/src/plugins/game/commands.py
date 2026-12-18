@@ -40,7 +40,7 @@ COMMANDS = (
     Command("商城", "土罐 [副本编号] [数量] / 世界币 [编号] [数量]", group="交易"),
     Command("兑换", "<兑换码>"), Command("兑换码"),
     Command("副本", "[编号]", group="副本"), Command("副本图鉴", "<编号>", group="副本"),
-    Command("战报详情", group="副本"), Command("爬塔", group="副本"),
+    Command("战报详情", group="副本"), Command("爬塔", group="副本"), Command("爬塔选择", "[副本编号 序号]", group="副本"),
     Command("世界BOSS", aliases=("世界boss",), group="副本"), Command("世界排行榜", group="副本"),
     Command("市场", group="交易"), Command("详情", "<挂单编号>", group="交易"),
     Command("上架", "<背包序号> [数量] <单价>", group="交易"), Command("购买", "<挂单编号> [数量]", group="交易"),
@@ -304,6 +304,12 @@ def _player(name: str, tokens: list[str], whole: str, raw: str) -> Parsed:
               "仓库": "warehouse", "爬塔": "tower", "世界BOSS": "boss", "世界排行榜": "rank"}
     if name in simple:  # 旧版这些指令不看参数
         return Parsed(simple[name])
+    if name == "爬塔选择":
+        if not tokens:
+            return Parsed("tower_pick", body={})
+        if len(tokens) != 2 or not all(_positive(t) for t in tokens):
+            raise Usage("用法: 爬塔选择 [副本编号 序号]\n不带参数查看待选装备，例如 爬塔选择 3 1")
+        return Parsed("tower_pick", body={"dungeon_id": int(tokens[0]), "index": int(tokens[1])})
     if name == "市场":
         if tokens:
             raise Usage(MARKET_USAGE)

@@ -76,6 +76,7 @@ class Adventure(Resource):
     guide = op("dungeon_guide", "id")
     tower_status = op("tower_status")
     tower = op("tower")
+    tower_pick = op("tower_pick")
     boss_status = op("boss_status")
     boss = op("boss")
     rank = op("rank")
