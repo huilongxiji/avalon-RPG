@@ -15,7 +15,7 @@ from avalon_contracts.common import ApiResponse
 from avalon_contracts.errors import GameError
 from avalon_server.domains.identity.repository import User
 
-from . import accounts, game, rules, simulation, statistics, system, websockets
+from . import accounts, game, rules, simulation, sponsor_gems, statistics, system, websockets
 from .auth import require_role
 from .static import mount_web
 
@@ -129,7 +129,7 @@ def create_http_app(container, lifespan=None) -> FastAPI:
         return get_redoc_html(openapi_url='/openapi.json', title='阿瓦隆 API 文档')
 
     for router in (accounts.router, rules.router, game.router, simulation.router,
-                   statistics.router, system.router, websockets.router):
+                   statistics.router, system.router, websockets.router, sponsor_gems.router):
         app.include_router(router)
     mount_web(app, container.settings.data_dir)
     return app

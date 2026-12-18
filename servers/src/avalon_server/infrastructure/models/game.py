@@ -196,8 +196,8 @@ class SponsorGem(Model):
 
     name = fields.CharField(max_length=128, primary_key=True)
     item_id = fields.IntField(null=True, db_index=True)
-    player = fields.ForeignKeyField(
-        "core.Player", related_name="sponsor_gems", on_delete=fields.CASCADE
+    player = fields.ForeignKeyField(  # 归属玩家：创建后还没发放时为空
+        "core.Player", related_name="sponsor_gems", on_delete=fields.SET_NULL, null=True
     )
     pity = fields.BooleanField(default=False)
     stamina = fields.BooleanField(default=False)

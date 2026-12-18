@@ -72,6 +72,11 @@ class BenefitsService:
                 await self.repository.save(by_name, update_fields=["item_id"])
         return by_name
 
+    async def find_gem(self, name: str) -> SponsorGem | None:
+        """按当前装备名找定制宝石（规则里改过名也能找到）。"""
+        found = self.context.item_by_name(name.strip())
+        return await self.sponsor_gem(name, item_id=found.id if found is not None and found.sponsor else None)
+
     def feature_descriptions(self, gem: SponsorGem) -> list[str]:
         """装备卡片的功能说明来自实际宝石和当前规则，前端只负责排版。"""
         lines = []
@@ -399,10 +404,104 @@ class BenefitsService:
         except Rollback as rollback:
             return rollback.result
 
+    # ---- 定制宝石管理：创建、修改、发放、删除（网站「定制宝石」页面和超管指令共用）
+
+    def _gem_values(self, flags: dict[str, bool]) -> dict:
+        """功能开关 → 宝石记录里的数值（掉率、金币、经验按当前设定 gem_bonus 记入）。"""
+        bonus = self.tuning.value("gem_bonus")
+        return {
+            "pity": flags.get("pity", False), "stamina": flags.get("stamina", False),
+            "boss": flags.get("boss", False), "bless": flags.get("bless", False),
+            "chain": flags.get("chain", False), "explore": flags.get("explore", False),
+            "hidden_pct": bonus["drop_pct"] if flags.get("drop_pct") else 0,
+            "drop_pct": bonus["drop_pct"] if flags.get("drop_pct") else 0,
+            "coin_pct": bonus["coin_pct"] if flags.get("coin_pct") else 0,
+            "exp_pct": bonus["exp_pct"] if flags.get("exp_pct") else 0,
+        }
+
+    @staticmethod
+    def gem_features(gem: SponsorGem) -> list[str]:
+        return [key for key in FEATURE_LABEL if getattr(gem, key)]
+
+    async def gem_view(self, gem: SponsorGem) -> dict:
+        found = self.context.rules().items.get(gem.item_id) if gem.item_id is not None else None
+        name = found.name if found is not None else gem.name
+        target_id = found.id if found is not None else None
+        held = 0
+        if target_id is not None:
+            held = await self.repository.inventory_item.filter(item_id=target_id, quantity__gt=0).count()
+            held += await self.repository.equipped.filter(item_id=target_id).count()
+        owner = gem.player_id
+        return {
+            "name": name, "item_id": target_id, "owner": owner,
+            "owner_name": (await self.players.account_name(openid=owner) or "") if owner else "",
+            "features": self.gem_features(gem),
+            "labels": [FEATURE_LABEL[key] for key in self.gem_features(gem)],
+            "descriptions": self.feature_descriptions(gem), "held": held,
+        }
+
+    async def list_gems(self) -> list[dict]:
+        return [await self.gem_view(gem) for gem in await self.repository.sponsor_gem.all().order_by("name")]
+
+    async def create_gem(self, name: str, flags: dict[str, bool], *, actor: str) -> dict:
+        """创建定制宝石：写入规则（宝石栏、没有属性、不能上架）并登记功能，先不发给任何人。"""
+        name = name.strip()
+        if not name or name == "无" or not any(flags.values()):
+            raise GameError("invalid", "需要宝石名和至少一项功能")
+        async with self.uow.rules_transaction():
+            if await self.find_gem(name) is not None:
+                raise GameError("exists", "已有同名定制宝石")
+            if self.context.item_by_name(name) is not None:
+                raise GameError("dup_item", "宝石名和已有装备重复")
+            try:
+                item = await self.rule_editor.add_sponsor_gem_item(name, actor=actor)
+            except GameError as exc:
+                raise GameError("dup_item" if exc.code == "rules_conflict" else "bad_name") from exc
+            gem = await self.repository.sponsor_gem.create(
+                name=name, item_id=item.id, player_id=None, boss_fights=0, **self._gem_values(flags)
+            )
+            return await self.gem_view(gem)
+
+    async def update_gem(self, name: str, flags: dict[str, bool]) -> dict:
+        """修改定制宝石的功能，立即对穿着它的玩家生效。"""
+        if not any(flags.values()):
+            raise GameError("invalid", "至少保留一项功能")
+        async with self.uow.transaction():
+            gem = await self.find_gem(name)
+            if gem is None:
+                raise GameError("no_gem", "没有这颗定制宝石")
+            for key, value in self._gem_values(flags).items():
+                setattr(gem, key, value)
+            if not gem.boss:
+                gem.boss_fights = 0
+            await self.repository.save(gem)
+            return await self.gem_view(gem)
+
+    async def grant_gem(self, name: str, openid: str) -> dict:
+        """发放定制宝石：放进玩家背包 1 颗，宝石归属这位玩家（专属，已归属别人时不能再发）。"""
+        async with self.uow.transaction():
+            gem = await self.find_gem(name)
+            if gem is None:
+                raise GameError("no_gem", "没有这颗定制宝石")
+            if not await self.repository.player.exists(openid=openid):
+                raise GameError("no_user", "找不到这个玩家")
+            if gem.player_id and gem.player_id != openid:
+                raise GameError("owned", "这颗定制宝石已发放给其他玩家", owner=gem.player_id)
+            view = await self.gem_view(gem)
+            if view["held"]:
+                raise GameError("held", "玩家的背包或宝石栏里已经有这颗定制宝石")
+            result = await self.bag.add_item(openid, view["name"], 1)
+            if not result.ok:
+                raise GameError(result.error or "invalid", max_kinds=await self.players.max_item_kinds(openid))
+            if gem.player_id != openid:
+                gem.player_id = openid
+                await self.repository.save(gem, update_fields=["player_id"])
+            return {**await self.gem_view(gem), "quantity": result.quantity}
+
     async def remove_named_gem(self, name: str) -> tuple[bool, str | None, str]:
         name = name.strip()
         async with self.uow.rules_transaction():
-            gem = await self.sponsor_gem(name)
+            gem = await self.find_gem(name)
             if gem is None:
                 return (False, "no_gem", "")
             found = (

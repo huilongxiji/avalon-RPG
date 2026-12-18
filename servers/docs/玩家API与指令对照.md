@@ -61,7 +61,7 @@ Vue 网站与 NoneBot 已对接统一后端；新版数据库初始化只装入�
 | `prop_recipes` | `GET /props/recipes` | 道具配方 | 已使用：道具合成（无参数） |
 | `shop` | `GET /shop` | 商城商品和价格 | 已使用：商城 土罐／世界币（不带商品编号） |
 | `admin_users` | `GET /admin/players` | 超管用户列表（超管） | 已使用：用户列表 |
-| `admin_action` | `POST /admin/players/actions` | 超管操作（超管） | 已使用：给代币、给世界币、给体力、给经验、给保底、给爬塔、给物品、批量给物品、删除物品、删除装备、给道具、删除道具、生成兑换码、补签、必遇、节日福利、给周卡、给月卡、给年卡、定制宝石、删除定制宝石 |
+| `admin_action` | `POST /admin/players/actions` | 超管操作（超管） | 已使用：给代币、给世界币、给体力、给经验、给保底、给爬塔、给物品、批量给物品、删除物品、删除装备、给道具、删除道具、生成兑换码、补签、必遇、节日福利、给周卡、给月卡、给年卡、定制宝石、删除定制宝石、定制宝石列表、创建定制宝石、修改定制宝石、发放定制宝石 |
 
 六条“未直接使用”的 API 已有服务端实现，只是未由当前机器人指令直接调用。公告两个接口仅作兼容保留，当前 NoneBot 已移除自动公告插件，也没有对应聊天指令。
 
@@ -130,6 +130,10 @@ Vue 网站与 NoneBot 已对接统一后端；新版数据库初始化只装入�
 | `给年卡 <目标>` | — | 超管 | `admin_action`，`action=card`，`kind=year` | 管理员 | `/给年卡 <玩家>` | `admin.handle_grant_year_card` |
 | `定制宝石 <目标> <名称> <功能> ...` | — | 超管 | `admin_action`，`action=gem` | 管理员 | `/定制宝石 <玩家> 测试宝石 保底` | `admin.handle_custom_gem` |
 | `删除定制宝石 <名称>` | — | 超管 | `admin_action`，`action=remove_gem` | 管理员 | `/删除定制宝石 测试宝石` | `admin.handle_remove_custom_gem` |
+| `定制宝石列表` | — | 超管 | `admin_action`，`action=gem_list` | 管理员 | `/定制宝石列表` | 新增 |
+| `创建定制宝石 <名称> <功能> ...` | — | 超管 | `admin_action`，`action=gem_create` | 管理员 | `/创建定制宝石 测试宝石 保底 金币` | 新增：只创建不发放 |
+| `修改定制宝石 <名称> <功能> ...` | — | 超管 | `admin_action`，`action=gem_update` | 管理员 | `/修改定制宝石 测试宝石 经验` | 新增：功能整体替换 |
+| `发放定制宝石 <目标> <名称>` | — | 超管 | `admin_action`，`action=gem_grant` | 管理员 | `/发放定制宝石 <玩家> 测试宝石` | 新增：放进背包 1 颗，专属第一位收到的玩家 |
 | `系统状态` | — | 超管 | `GET /api/v1/system/health` | 系统状态 | `/系统状态` | `status.handle_status` |
 | `更新数据` | — | 已退役 | 不注册；规则由后端规则管理接口维护 | 已退役 | — | — |
 

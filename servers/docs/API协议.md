@@ -26,10 +26,13 @@
 | 表达式检查 | `/api/v1/rules/expressions/check` | 网站会话及 CSRF |
 | 玩家、背包、战斗、市场 | `/api/v1/players/*`、`/api/v1/market/*` 等 | bot |
 | 游戏管理员命令 | `/api/v1/admin/players/*` | bot 及超管身份 |
+| 定制宝石管理（列表、创建、修改、发放、删除） | `GET/POST /api/v1/sponsor/gems`、`PUT/DELETE /api/v1/sponsor/gems/{名称}`、`POST /api/v1/sponsor/gems/{名称}/grant` | admin |
 | 模拟图鉴与任务 | `/api/v1/sim/*` | sim |
 | 统计流水 | `/api/v1/stats/{kind}` | 网站会话 |
 | 后端详细健康状态 | `/api/v1/system/health` | 网站会话或服务令牌 |
 | 当前后端进程状态 | `/api/v1/system/services` | 网站会话 |
+
+定制宝石：创建时写入装备规则（宝石栏、无属性、不能上架）并登记功能，归属为空；发放 `{"target": openid 或 QQ 号}` 放进背包 1 颗并归属该玩家，已归属别人返回 `owned`，玩家已持有返回 `held`；修改功能整体替换，立即生效；删除会从所有背包和宝石栏拿走并删除装备定义。机器人超管指令走 `admin_action` 的 `gem_list`、`gem_create`、`gem_update`、`gem_grant`、`remove_gem`，与网站共用同一套后端逻辑。
 
 网站的旧 `/api/v1/catalog/*`、`/api/v1/edit/*` 和 `/api/v1/admin/rules/*` 已移除。装备模型没有 `retired` 字段；删除装备立即生效，并在同一事务内清理玩家持有引用，回滚规则不会重新发放被删除的装备。
 

@@ -125,6 +125,8 @@ class AdminCommands:
             if not ok:
                 raise GameError(error or "invalid")
             return {"text": text}
+        if action == "gem_grant":
+            return await self.sponsor.grant_gem(body.name, openid)
         if action == "gem":
             if not body.name or not body.features:
                 raise GameError("invalid")
@@ -157,10 +159,17 @@ class AdminCommands:
             if not ok:
                 raise GameError(error or "invalid")
             return {"text": text}
-        if body.all_players and body.action in ("force", "gem"):
+        if body.action in ("gem_create", "gem_update"):
+            flags = {key: key in body.features for key in FEATURE_LABEL}
+            if body.action == "gem_create":
+                return await self.sponsor.create_gem(body.name, flags, actor="定制宝石")
+            return await self.sponsor.update_gem(body.name, flags)
+        if body.action == "gem_list":
+            return {"gems": await self.sponsor.list_gems()}
+        if body.all_players and body.action in ("force", "gem", "gem_grant"):
             raise GameError("invalid", "请指定玩家，不支持全服")
         targets = await self.players.list_user_qqs() if body.all_players else body.targets
-        if not targets or (body.action == "gem" and len(targets) != 1):
+        if not targets or (body.action in ("gem", "gem_grant") and len(targets) != 1):
             raise GameError("invalid", "请指定目标玩家")
         results = []
         for target in dict.fromkeys(targets):
