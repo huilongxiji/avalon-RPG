@@ -18,6 +18,7 @@ const emit = defineEmits<{ select: [] }>()
 
     <div class="nav-group-label">赞助权益</div>
     <el-menu-item index="/sponsor">赞助卡与定制宝石</el-menu-item>
+    <el-menu-item index="/sponsor/gems">定制宝石管理</el-menu-item>
 
     <div class="nav-group-label">全局设置与权限</div>
     <el-menu-item index="/settings">全局规则与世界 BOSS</el-menu-item>

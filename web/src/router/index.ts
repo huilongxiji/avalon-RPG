@@ -61,6 +61,11 @@ const router = createRouter({
           component: () => import('@/views/sponsor/SponsorView.vue'),
           meta: { title: '赞助卡与定制宝石' },
         },
+        {
+          path: 'sponsor/gems',
+          component: () => import('@/views/sponsor/GemsView.vue'),
+          meta: { title: '定制宝石管理' },
+        },
 
         // 全局设置与权限
         {
