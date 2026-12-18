@@ -28,6 +28,7 @@ const bossFields: FieldSpec[] = [
 const COMBAT = '战斗全局参数'
 const GROWTH = '成长与强化淬炼'
 const PITY = '副本保底与礼盒跨界解锁'
+const SHOP = '世界币商城与爬塔'
 const combatFields: FieldSpec[] = [
   { id: 'max_rounds', label: '默认战斗回合上限', group: COMBAT, setting: 'max_rounds', min: 1, max: 100000, precision: 0 },
   { id: 'draw_idle_rounds', label: '无伤害判平局回合数', group: COMBAT, setting: 'draw_idle_rounds', min: 1, max: 100000, precision: 0 },
@@ -46,6 +47,15 @@ const combatFields: FieldSpec[] = [
   { id: 'pity_gain_hidden', label: '击败隐秘怪基础增加保底值', group: PITY, setting: 'pity_gain', path: 'hidden', min: 0, max: 100000, precision: 0 },
   { id: 'dungeon_unlock_mult', label: '礼盒与跨界解锁等级·副本号系数', group: PITY, setting: 'dungeon_unlock_mult', min: 0, max: 1000, precision: 0 },
   { id: 'dungeon_unlock_base', label: '礼盒与跨界解锁等级·基础偏移', group: PITY, setting: 'dungeon_unlock_base', min: 0, max: 10000, precision: 0 },
+  { id: 'shop_exp_price', label: '副本经验加成：每次价格（世界币）', group: SHOP, setting: 'world_shop_exp', path: 'price', min: 1, max: 1e9, precision: 0, fallback: 50 },
+  { id: 'shop_exp_pct', label: '副本经验加成：每次加成（%）', group: SHOP, setting: 'world_shop_exp', path: 'pct', min: 0, max: 1000, precision: 0, fallback: 2 },
+  { id: 'shop_exp_levels', label: '副本经验加成：每多少级可多买 1 次', group: SHOP, setting: 'world_shop_exp', path: 'levels', min: 1, max: 1000, precision: 0, fallback: 5 },
+  { id: 'world_shop_price', label: '礼盒单价（世界币）', group: SHOP, setting: 'world_shop_price', min: 0, max: 1e9, precision: 0 },
+  { id: 'tower_free_runs', label: '每日免费爬塔次数（用完后花体力继续，不限次数）', group: SHOP, setting: 'tower_free_runs', min: 0, max: 1000, precision: 0 },
+  { id: 'tower_extra_stamina', label: '付费爬塔每次消耗体力', group: SHOP, setting: 'tower_extra_stamina', min: 0, max: 100000, precision: 0 },
+  { id: 'drop_keep_normal', label: '爬塔掉率保留：普通怪（%）', group: SHOP, setting: 'drop_keep', path: 'normal', min: 0, max: 100, precision: 0, fallback: 50 },
+  { id: 'drop_keep_elite', label: '爬塔掉率保留：精英怪（%）', group: SHOP, setting: 'drop_keep', path: 'elite', min: 0, max: 100, precision: 0, fallback: 50 },
+  { id: 'drop_keep_boss', label: '爬塔掉率保留：首领（%）', group: SHOP, setting: 'drop_keep', path: 'boss', min: 0, max: 100, precision: 0, fallback: 50 },
 ]
 
 onMounted(() => rules.refresh())
