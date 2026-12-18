@@ -104,7 +104,8 @@ class Profile(RequestBody):
 class AdminAction(RequestBody):
     action: Literal["coins", "world_coins", "stamina", "exp", "pity", "tower", "item", "items",
                     "remove_item", "destroy_equipped", "prop", "remove_prop", "redeem_code", "makeup",
-                    "force", "festival", "card", "gem", "remove_gem"]
+                    "force", "festival", "card", "gem", "remove_gem",
+                    "gem_create", "gem_update", "gem_grant", "gem_list"]
     targets: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(default_factory=list, max_length=500)
     all_players: bool = False
     quantity: Annotated[int, Field(strict=True, ge=-1_000_000_000, le=1_000_000_000)] | None = None

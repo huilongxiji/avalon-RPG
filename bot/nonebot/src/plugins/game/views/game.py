@@ -499,7 +499,7 @@ def admin_title(body: dict) -> str:
     return {'tower': '发放爬塔次数', 'item': '发放物品', 'items': '批量发放物品', 'prop': '发放道具',
             'remove_item': '删除物品', 'remove_prop': '删除道具', 'destroy_equipped': '删除装备', 'makeup': '补签',
             'gem': '定制宝石', 'force': '必遇', 'festival': '节日福利', 'redeem_code': '生成兑换码',
-            'remove_gem': '删除定制宝石'}.get(action) or {'week': '发放周卡', 'month': '发放月卡', 'year': '发放年卡'}.get(
+            'remove_gem': '删除定制宝石', 'gem_grant': '发放定制宝石'}.get(action) or {'week': '发放周卡', 'month': '发放月卡', 'year': '发放年卡'}.get(
         body.get('kind'), '操作')
 
 
@@ -535,6 +535,10 @@ def admin_error(body: dict, error: dict, *, single: bool) -> str:
                 'bad_slot': '部位请用 武器 / 护甲 / 手镯 / 项链 / 宝石'}.get(code_, '删除失败')
     if action == 'makeup':
         return {'bad_qty': '数量必须是正整数或全部', 'no_owed': '没有可补的签到缺口'}.get(code_, '补签失败')
+    if action == 'gem_grant':
+        return {'no_gem': '没有这颗定制宝石', 'owned': '这颗定制宝石已发放给其他玩家，专属宝石不能再发给别人',
+                'kinds_full': f'背包种类已满（最多 {detail.get("max_kinds", "?")} 种）',
+                'held': '玩家的背包或宝石栏里已经有这颗定制宝石', 'stack_full': '玩家的背包或宝石栏里已经有这颗定制宝石'}.get(code_, '发放失败')
     if action == 'gem':
         return {'dup_item': '宝石名和已有装备重复', 'exists': '已有同名定制宝石',
                 'stack_full': f'背包种类已满（最多 {detail.get("max_kinds", "?")} 种）'}.get(code_, '发放失败')
@@ -584,7 +588,16 @@ def _admin_one(body: dict, data) -> list[str]:
         elif data.get('owed', 0) > 0:
             lines.append(f'还缺 **{data["owed"]}** 天未补')
         return lines
+    if action == 'gem_grant':
+        return [f'**{data["name"]}** 已放入背包（现有 {data.get("quantity", 1)} 颗），功能 {"、".join(data.get("labels") or [])}',
+                '穿上后生效，不能上架']
     return [data.get('text', '')]
+
+
+def gem_line(gem: dict) -> str:
+    owner = gem.get('owner_name') or gem.get('owner') or ''
+    who = f'归属 {owner}' if owner else '未发放'
+    return f'**{gem["name"]}**：{"、".join(gem.get("labels") or [])}（{who}，持有 {gem.get("held", 0)} 处）'
 
 
 def admin(data: dict, body: dict) -> Reply:
@@ -600,6 +613,16 @@ def admin(data: dict, body: dict) -> Reply:
         return facts('生成兑换码', [f'**{data["name"]}** x**{body.get("quantity", 1)}**', f'兑换码 **{data["detail"]}**'])
     if action == 'remove_gem':
         return facts('删除定制宝石', [data.get('text', '')])
+    if action == 'gem_list':
+        gems = data.get('gems') or []
+        if not gems:
+            return facts('定制宝石列表', ['还没有定制宝石，用 创建定制宝石 新建'])
+        return facts('定制宝石列表', [gem_line(gem) for gem in gems])
+    if action in ('gem_create', 'gem_update'):
+        verb = '已创建' if action == 'gem_create' else '已修改'
+        tail = '用 发放定制宝石 <@/openid> <宝石名> 放进玩家背包' if action == 'gem_create' else '穿着的玩家立即生效'
+        return facts('创建定制宝石' if action == 'gem_create' else '修改定制宝石',
+                     [f'**{data["name"]}** {verb}，功能 {"、".join(data.get("labels") or [])}', tail])
     results = results or []
     if action == 'force':
         done = sum(1 for row in results if row['ok'])
@@ -747,6 +770,9 @@ def error(key: str, code_: str, message: str, detail: dict, ctx: Ctx) -> Reply:
         action = body.get('action')
         if action == 'remove_gem':
             return text({'no_gem': '没有这颗定制宝石'}.get(code_, '删除失败，items.json 写入出错'), quote=True)
+        if action in ('gem_create', 'gem_update'):
+            return text({'dup_item': '宝石名和已有装备重复', 'exists': '已有同名定制宝石', 'no_gem': '没有这颗定制宝石',
+                         'bad_name': '宝石名不能用'}.get(code_, message), quote=True)
         if action == 'redeem_code':
             return text('没有这种道具' if code_ == 'unknown' else '兑换码生成失败，请再试一次', quote=True)
         if action == 'festival':

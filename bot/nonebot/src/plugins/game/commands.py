@@ -61,6 +61,8 @@ COMMANDS = (
     Command("用户列表", admin=True), Command("给周卡", "<目标>", admin=True),
     Command("给月卡", "<目标>", admin=True), Command("给年卡", "<目标>", admin=True),
     Command("定制宝石", "<目标> <名称> <功能> ...", admin=True), Command("删除定制宝石", "<名称>", admin=True),
+    Command("定制宝石列表", admin=True), Command("创建定制宝石", "<名称> <功能> ...", admin=True),
+    Command("修改定制宝石", "<名称> <功能> ...", admin=True), Command("发放定制宝石", "<目标> <名称>", admin=True),
 )
 BY_NAME = {name: command for command in COMMANDS for name in (command.name, *command.aliases)}
 
@@ -114,11 +116,24 @@ ADMIN_USAGE = {
     "给年卡": "用法: 给年卡 <@/openid/全服>",
     "定制宝石": "用法: 定制宝石 <@/openid> <宝石名> <功能> [功能] ...（功能不填数量）",
     "删除定制宝石": "用法: 删除定制宝石 <宝石名>",
+    "创建定制宝石": "用法: 创建定制宝石 <宝石名> <功能> [功能] ...（先创建不发放，之后用 发放定制宝石）",
+    "修改定制宝石": "用法: 修改定制宝石 <宝石名> <功能> [功能] ...（用新功能整体替换旧功能）",
+    "发放定制宝石": "用法: 发放定制宝石 <@/openid> <宝石名>",
 }
 
 
 def _positive(text: str) -> bool:
     return text.isdigit() and int(text) > 0
+
+
+def _gem_features(tokens: list[str]) -> tuple[str, list[str]]:
+    """末尾连续的功能词是功能，前面是宝石名（名字里可以有空格）。"""
+    features: list[str] = []
+    while tokens and tokens[-1] in FEATURES:
+        feature = FEATURES[tokens.pop()]
+        if feature not in features:
+            features.append(feature)
+    return " ".join(tokens), features[::-1]
 
 
 def _targets(name: str, tokens: list[str], mentions: list[str]) -> tuple[dict, list[str]]:
@@ -152,6 +167,14 @@ def _admin(command: Command, tokens: list[str], mentions: list[str]) -> Parsed:
         if not tokens or quantity <= 0:
             raise Usage(usage, quote=True)
         return Parsed("admin_action", body={"action": "redeem_code", "name": " ".join(tokens), "quantity": quantity})
+    if name == "定制宝石列表":
+        return Parsed("admin_action", body={"action": "gem_list"})
+    if name in ("创建定制宝石", "修改定制宝石"):
+        (gem, features) = _gem_features(list(tokens))
+        if not gem or not features:
+            raise Usage(usage, quote=True)
+        action = "gem_create" if name == "创建定制宝石" else "gem_update"
+        return Parsed("admin_action", body={"action": action, "name": gem, "features": features})
     if name == "删除定制宝石":
         if not tokens:
             raise Usage(usage, quote=True)
@@ -256,17 +279,17 @@ def _admin(command: Command, tokens: list[str], mentions: list[str]) -> Parsed:
             raise Usage(usage, quote=True)
         return Parsed("admin_action", body={**body, "action": "card",
                                             "kind": {"给周卡": "week", "给月卡": "month", "给年卡": "year"}[name]})
+    if name == "发放定制宝石":
+        if len(body["targets"]) != 1 or body["all_players"] or not rest:
+            raise Usage(usage, quote=True)
+        return Parsed("admin_action", body={**body, "action": "gem_grant", "name": " ".join(rest)})
     if name == "定制宝石":
         if len(body["targets"]) != 1 or body["all_players"]:
             raise Usage(usage, quote=True)
-        features = []
-        while rest and rest[-1] in FEATURES:
-            feature = FEATURES[rest.pop()]
-            if feature not in features:
-                features.append(feature)
-        if not rest or not features:
+        (gem, features) = _gem_features(rest)
+        if not gem or not features:
             raise Usage(usage, quote=True)
-        return Parsed("admin_action", body={**body, "action": "gem", "name": " ".join(rest), "features": features[::-1]})
+        return Parsed("admin_action", body={**body, "action": "gem", "name": gem, "features": features})
     raise Usage(usage, quote=True)
 
 

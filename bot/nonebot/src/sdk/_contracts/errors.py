@@ -60,6 +60,8 @@ ERROR_MESSAGES: dict[str, str] = {
     "no_pick": "这个副本没有待选的装备",
     "dup_item": "已经有同名装备",
     "exists": "已经有同名定制宝石",
+    "owned": "这颗定制宝石已发放给其他玩家",
+    "held": "玩家已经有这颗定制宝石",
     # 角色与资源
     "no_user": "你还没有角色，请先签到",
     "no_coins": "代币不足",
