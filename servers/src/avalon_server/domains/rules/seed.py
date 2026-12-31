@@ -23,9 +23,9 @@ class RuleSeed:
     async def initialize(self) -> int | None:
         async with self.repository.uow.transaction():
             # Existing drafts/archived versions must never be silently overwritten.
-            if await self.repository.versions():
+            if await self.repository.has_versions():
                 return await self.repository.active_version_id()
             data = self.read()
-            return await self.repository.save_version(
-                data, actor="initial-seed", note="版本化初始规则", activate=True
+            return await self.repository.insert_initial(
+                data, actor="initial-seed", note="版本化初始规则"
             )

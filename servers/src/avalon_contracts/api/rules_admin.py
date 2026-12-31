@@ -56,8 +56,9 @@ class ItemCard(BaseModel):
     extra_stats: list[StatValue]           # 其余不为 0 的属性（卡片上最多显示 3 个，其余显示"+N"）
     sets: list[SetRef]
     effect_brief: str = ""                 # 套装/自带效果的一句话摘要
-    changed: bool = False                  # 这个草稿里改过（与上一个版本相比）
-    added: bool = False                    # 这个草稿里新建的
+    # 兼容旧客户端，实时编辑模式下两项均为 False。
+    changed: bool = False
+    added: bool = False
     problems: int = 0                      # 校验发现的问题数
 
 

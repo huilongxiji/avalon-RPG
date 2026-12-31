@@ -1,21 +1,12 @@
 <script setup lang="ts">
-import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { useSystemStore } from '@/stores/system'
 import { useAuthStore } from '@/stores/auth'
 import { useRulesStore } from '@/stores/rules'
 import { ROLE_LABELS } from '@/api/accounts'
-import {
-  createSnapshot,
-  fetchVersions,
-  rollbackTo,
-  showError,
-  showProblems,
-  STATUS_LABELS,
-  validateRules,
-  type VersionInfo,
-} from '@/api/edit'
+import { showError, showProblems, validateRules } from '@/api/edit'
 import BackendSettingsDialog from '@/components/BackendSettingsDialog.vue'
 import PasswordDialog from '@/components/PasswordDialog.vue'
 import NavigationMenu from './NavigationMenu.vue'
@@ -26,10 +17,7 @@ const auth = useAuthStore()
 const rules = useRulesStore()
 const passwordOpen = ref(false)
 const backendOpen = ref(false)
-const versionsOpen = ref(false)
-const versions = ref<VersionInfo[]>([])
-const snapshotNote = ref('')
-const busyAction = ref('')
+const validating = ref(false)
 const loggingOut = ref(false)
 const mobileMenuOpen = ref(false)
 let mobileQuery: MediaQueryList | undefined
@@ -48,7 +36,6 @@ async function signOut() {
 function accountAction(command: string) {
   if (command === 'backend') backendOpen.value = true
   if (command === 'validate') void runValidate()
-  if (command === 'versions') void openVersions()
   if (command === 'password') passwordOpen.value = true
   if (command === 'logout') void signOut()
 }
@@ -69,7 +56,8 @@ const activeMenu = computed(() => {
 const rulesVersion = computed(() => rules.activeVersionId ?? system.health?.rules_version)
 
 async function runValidate() {
-  busyAction.value = 'validate'
+  if (validating.value) return
+  validating.value = true
   try {
     const r = await validateRules()
     if (r.ok) {
@@ -80,63 +68,9 @@ async function runValidate() {
   } catch (e) {
     await showError(e, '规则自检失败')
   } finally {
-    busyAction.value = ''
+    validating.value = false
   }
 }
-
-async function openVersions() {
-  busyAction.value = 'versions'
-  try {
-    versions.value = await fetchVersions()
-    versionsOpen.value = true
-  } catch (e) {
-    await showError(e, '读取版本记录失败')
-  } finally {
-    busyAction.value = ''
-  }
-}
-
-async function onCreateSnapshot() {
-  busyAction.value = 'snapshot'
-  try {
-    const snap = await createSnapshot(snapshotNote.value.trim() || '手动备份快照')
-    snapshotNote.value = ''
-    versions.value = await fetchVersions()
-    ElMessage.success(`已保存规则备份快照 #${snap.id}`)
-  } catch (e) {
-    await showError(e, '创建快照失败')
-  } finally {
-    busyAction.value = ''
-  }
-}
-
-async function onRollback(v: VersionInfo) {
-  try {
-    await ElMessageBox.confirm(
-      h('div', [
-        h('p', `确定将当前生效规则恢复为历史快照 #${v.id} 吗？`),
-        h('p', '目标快照中不存在的装备将从玩家背包和市场挂单中清理，请确认无误后执行。'),
-      ]),
-      '恢复历史快照',
-      { confirmButtonText: '确认恢复', cancelButtonText: '取消', type: 'warning' },
-    )
-  } catch {
-    return
-  }
-  busyAction.value = 'rollback'
-  try {
-    const active = await rollbackTo(v.id)
-    versions.value = await fetchVersions()
-    await rules.changed()
-    ElMessage.success(`已恢复到快照 #${active.id} 并立即生效`)
-  } catch (e) {
-    await showError(e, '恢复快照失败')
-  } finally {
-    busyAction.value = ''
-  }
-}
-
-const formatTime = (t: string | null) => (t ? new Date(t).toLocaleString('zh-CN') : '—')
 
 watch(() => route.fullPath, () => {
   mobileMenuOpen.value = false
@@ -158,7 +92,7 @@ onBeforeUnmount(() => mobileQuery?.removeEventListener('change', closeDesktopDra
         <span class="logo-title">阿瓦隆规则工作台</span>
         <span class="logo-sub">实时规则与数值中心</span>
       </div>
-      <NavigationMenu :active-menu="activeMenu" :can-manage-users="auth.canManageUsers" />
+      <NavigationMenu :active-menu="activeMenu" />
     </el-aside>
     <el-container class="content">
       <el-header class="header">
@@ -187,8 +121,8 @@ onBeforeUnmount(() => mobileQuery?.removeEventListener('change', closeDesktopDra
             </el-tag>
           </el-tooltip>
           <el-tag v-if="system.error" class="rule-tag" type="danger">{{ system.error }}</el-tag>
-          <el-tooltip v-else content="所有单项保存后自动编译校验并即时生效，点击可查看/备份历史快照" placement="bottom">
-            <el-tag class="rule-tag clickable" type="success" effect="plain" @click="openVersions">
+          <el-tooltip v-else content="规则保存时自动编译校验，通过后即时生效" placement="bottom">
+            <el-tag class="rule-tag" type="success" effect="plain">
               实时生效 · v{{ rulesVersion ?? '—' }}
             </el-tag>
           </el-tooltip>
@@ -197,15 +131,12 @@ onBeforeUnmount(() => mobileQuery?.removeEventListener('change', closeDesktopDra
               v-if="rules.editable"
               size="small"
               plain
-              :loading="busyAction === 'validate'"
+              :loading="validating"
               @click="runValidate"
             >
               规则自检
             </el-button>
-            <el-button size="small" plain :loading="busyAction === 'versions'" @click="openVersions">
-              快照备份
-            </el-button>
-            <el-divider direction="vertical" />
+            <el-divider v-if="rules.editable" direction="vertical" />
             <span v-if="auth.user" class="desktop-account">
               {{ auth.user.username }} · {{ ROLE_LABELS[auth.user.role] }}
             </span>
@@ -221,7 +152,6 @@ onBeforeUnmount(() => mobileQuery?.removeEventListener('change', closeDesktopDra
               <el-dropdown-menu>
                 <el-dropdown-item v-if="auth.user" disabled>{{ ROLE_LABELS[auth.user.role] }}</el-dropdown-item>
                 <el-dropdown-item v-if="rules.editable" command="validate">运行规则自检</el-dropdown-item>
-                <el-dropdown-item command="versions">快照备份与恢复</el-dropdown-item>
                 <el-dropdown-item command="backend">切换后端服务器</el-dropdown-item>
                 <el-dropdown-item command="password">修改密码</el-dropdown-item>
                 <el-dropdown-item command="logout" :disabled="loggingOut">退出登录</el-dropdown-item>
@@ -245,50 +175,8 @@ onBeforeUnmount(() => mobileQuery?.removeEventListener('change', closeDesktopDra
     size="min(280px, 86vw)"
     append-to-body
   >
-    <NavigationMenu :active-menu="activeMenu" :can-manage-users="auth.canManageUsers" @select="mobileMenuOpen = false" />
+    <NavigationMenu :active-menu="activeMenu" @select="mobileMenuOpen = false" />
   </el-drawer>
-
-  <el-dialog v-model="versionsOpen" title="规则快照备份与历史恢复" width="760px">
-    <div v-if="rules.editable" class="snapshot-bar">
-      <el-input
-        v-model="snapshotNote"
-        placeholder="在大规模改版前保存一份快照备注，例如：S2 新副本上线前备份"
-        clearable
-      />
-      <el-button type="primary" :loading="busyAction === 'snapshot'" @click="onCreateSnapshot">
-        + 创建当前规则快照
-      </el-button>
-    </div>
-    <el-table :data="versions" size="small" max-height="55vh" stripe>
-      <el-table-column prop="id" label="版本" width="70" />
-      <el-table-column label="状态" width="95">
-        <template #default="{ row }">
-          <el-tag size="small" :type="row.status === 'active' ? 'success' : 'info'">
-            {{ STATUS_LABELS[row.status as VersionInfo['status']] ?? row.status }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column prop="created_by" label="操作人" width="120" />
-      <el-table-column label="时间" width="170">
-        <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
-      </el-table-column>
-      <el-table-column prop="note" label="备注说明" min-width="180" show-overflow-tooltip />
-      <el-table-column v-if="rules.publishable" label="操作" width="95" fixed="right">
-        <template #default="{ row }">
-          <el-button
-            v-if="row.status === 'archived'"
-            size="small"
-            link
-            type="primary"
-            :loading="busyAction === 'rollback'"
-            @click="onRollback(row)"
-          >
-            恢复此快照
-          </el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-  </el-dialog>
 
   <PasswordDialog v-model="passwordOpen" />
   <BackendSettingsDialog v-model="backendOpen" />
@@ -309,7 +197,6 @@ onBeforeUnmount(() => mobileQuery?.removeEventListener('change', closeDesktopDra
 .desktop-account { font-size: 13px; color: var(--el-text-color-regular); margin-right: 4px; }
 .rule-tag { max-width: 100%; height: auto; min-height: 24px; white-space: normal; line-height: 1.5; padding-block: 2px; }
 .clickable { cursor: pointer; }
-.snapshot-bar { display: flex; gap: 10px; margin-bottom: 14px; }
 .mobile-menu-button, .mobile-account { display: none; }
 .mobile-navigation :deep(.el-drawer__body) { padding: 0; }
 @media (min-width: 641px) and (max-width: 760px) {

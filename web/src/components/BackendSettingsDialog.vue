@@ -64,41 +64,41 @@ async function onSave() {
     return
   }
   const previous = getApiBase()
-  auth.switchBackend(normalized)
+  normalized = auth.switchBackend(normalized)
+  if (previous === normalized) {
+    open.value = false
+    return
+  }
   rules.$reset()
   system.health = null
   system.services = []
   system.error = ''
   open.value = false
   emit('changed', normalized)
-  if (previous !== normalized) {
-    ElMessage.success(normalized ? `已切换后端至 ${normalized}，请使用该服务器账号登录` : '已恢复连接默认后端')
-    await router.replace('/login')
-  } else {
-    ElMessage.success('后端连接设置已保存')
-  }
+  ElMessage.success(normalized ? `已切换后端至 ${normalized}，请使用该服务器账号登录` : '已恢复连接默认后端')
+  await router.replace('/login')
 }
 </script>
 
 <template>
   <el-dialog v-model="open" title="后端服务器连接设置" width="min(540px, 94vw)" append-to-body>
     <p class="desc">
-      可连接任意远程服务器上运行的阿瓦隆 FastAPI 后端（需开启 <code>AVALON_API_HOST=0.0.0.0</code>），直接管理该服务器的装备、副本、怪物、BOSS 及全局规则。
+      请仅连接可信的阿瓦隆后端。切换后需重新登录，远程访问建议使用 HTTPS。
     </p>
     <el-form label-position="top" @submit.prevent="onSave">
       <el-form-item label="后端 API 地址（留空则使用默认同源/本地代理后端）">
         <el-input
           v-model="address"
           clearable
-          placeholder="例如：http://47.100.xx.xx:7900 或 https://api.example.com"
+          placeholder="http://127.0.0.1:7900 或 https://api.example.com"
           :disabled="testing"
         />
       </el-form-item>
     </el-form>
     <div class="hint">
       <div>当前选择：<b>{{ previewLabel }}</b></div>
-      <div v-if="isDev">当前为本地开发模式：请求将通过本地开发代理安全转发至目标远程服务器，无需额外配置跨域。</div>
-      <div v-else>当前为静态部署模式：若连接非同源的异地后端，请在目标后端的 <code>servers/.env</code> 中配置 <code>AVALON_CORS_ORIGINS={{ pageOrigin }}</code>。</div>
+      <div v-if="isDev">开发模式下请求由本地代理转发至目标服务器。</div>
+      <div v-else>静态部署时，跨域连接请在目标后端的 <code>servers/.env</code> 中配置 <code>AVALON_CORS_ORIGINS={{ pageOrigin }}</code>。</div>
     </div>
     <el-alert
       v-if="status"

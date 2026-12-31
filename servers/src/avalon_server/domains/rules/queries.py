@@ -56,9 +56,6 @@ class RuleQueryService:
     @atomic_edit
     async def items(self, draft=False):
         rules = await self.pick(draft)
-        if draft and await self.editor.draft_row() is not None:
-            (changed, added) = await self.editor.item_marks()
-            return item_groups(rules, changed=changed, added=added)
         return item_groups(rules)
 
     @atomic_edit
@@ -101,8 +98,6 @@ class RuleQueryService:
     @atomic_edit
     async def expr_check(self, body):
         rules = self.runtime.get()
-        if body.formulas and await self.editor.draft_row() is not None:
-            (_, _, rules) = await self.editor.draft()
         signatures = (
             {name: f.params for (name, f) in rules.formulas.items()}
             if body.formulas and rules

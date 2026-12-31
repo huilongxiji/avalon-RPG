@@ -172,12 +172,8 @@ class AdminCommands:
         if not targets or (body.action in ("gem", "gem_grant") and len(targets) != 1):
             raise GameError("invalid", "请指定目标玩家")
         results = []
-        for target in dict.fromkeys(targets):
-            openid = (
-                target
-                if await self.players.user_exists(target)
-                else await self.players.openid_by_user_id(target) or target
-            )
+        # Profile user_id is editable by the player. Only an explicit openid identifies a target.
+        for openid in dict.fromkeys(targets):
             try:
                 async with self.uow.transaction():
                     result = await self._admin_one(openid, body)

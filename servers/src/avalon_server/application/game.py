@@ -62,8 +62,8 @@ class GameApplication:
         body: RequestBody | None,
     ) -> Any:
         (actor, superuser, request_id) = (context.subject, context.superuser, context.request_id)
-        if context.kind != "bot":
-            raise GameError("forbidden", "游戏指令需要机器人身份")
+        if context.role not in {"user", "admin"} or not actor:
+            raise GameError("forbidden", "请先注册并绑定玩家身份")
         if operation.admin and (not superuser):
             raise GameError("forbidden")
         openid = path.get("openid", actor)

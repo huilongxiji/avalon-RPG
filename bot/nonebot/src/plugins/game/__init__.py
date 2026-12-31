@@ -11,7 +11,7 @@ from .config import Config
 __plugin_meta__ = PluginMetadata(
     name='阿瓦隆游戏',
     description='角色、背包装备、道具、交易、战斗、帮助与管理指令',
-    usage='发送 /帮助 查看全部指令；战斗后通过 /战报详情 [页码] 查看当前战报',
+    usage='先发送 /注册，完成后发送 /帮助 查看全部指令；战斗后通过 /战报详情 [页码] 查看当前战报',
     type='application',
     config=Config,
     supported_adapters={'~onebot.v11'},
@@ -23,7 +23,7 @@ driver = get_driver()
 @driver.on_startup
 async def _open_client() -> None:
     config = get_plugin_config(Config)
-    flows.use_client(AvalonClient(config.avalon_api_url, config.avalon_api_token))
+    flows.use_client(AvalonClient(config.avalon_api_url))
 
 
 driver.on_shutdown(flows.close_client)

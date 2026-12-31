@@ -4,15 +4,13 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from avalon_server.domains.economy.market import MarketService
-    from avalon_server.domains.inventory.props import PropService
+    from avalon_server.domains.economy.shop import ShopService
     from avalon_server.domains.players.tuning import TuningPolicy
 from dataclasses import asdict
 from typing import Any
 
 from avalon_contracts.api.game import RequestBody
-from avalon_contracts.errors import GameError
 from avalon_server.application.player_views import PlayerViews
-from avalon_server.application.repositories import GameApplicationRepository
 from avalon_server.application.validation import checked, positive
 
 
@@ -21,14 +19,12 @@ class EconomyCommands:
         self,
         *,
         market: MarketService,
-        props: PropService,
-        repository: GameApplicationRepository,
+        shop: ShopService,
         tuning: TuningPolicy,
         views: PlayerViews,
     ) -> None:
         self.market = market
-        self.props = props
-        self.repository = repository
+        self.shop = shop
         self.tuning = tuning
         self.views = views
 
@@ -41,8 +37,7 @@ class EconomyCommands:
         body: RequestBody | None,
         superuser: bool,
     ) -> Any:
-        fn = self.props.buy_gift_box if body.kind == "box" else self.props.buy_world_prop
-        return checked(await fn(openid, body.index, body.quantity))
+        return await self.shop.buy(openid, body)
 
     async def _handle_market(
         self,
@@ -53,8 +48,11 @@ class EconomyCommands:
         body: RequestBody | None,
         superuser: bool,
     ) -> Any:
-        rows = await self.market.list_market()
+        if key == "shop":
+            return await self.shop.storefront(openid)
         if key == "market":
+            mine = query.get("mine") == "true"
+            rows = await self.market.list_market(openid if mine else None)
             return (
                 {
                     "items": rows,
@@ -66,14 +64,10 @@ class EconomyCommands:
                 if query.get("with_rules") == "true"
                 else rows
             )
-        result = next((row for row in rows if row.id == positive(path["id"])), None)
-        if result is None:
-            raise GameError("no_listing")
-        listing = await self.repository.market_listing.get(id=result.id)
+        listing = await self.market.detail(positive(path["id"]))
         return {
-            **asdict(result),
-            "temper": listing.temper,
-            "equipment": await self.views.owned_item(result.name, result.enhance, listing.temper),
+            **asdict(listing),
+            "equipment": await self.views.owned_item(listing.name, listing.enhance, listing.temper),
         }
 
     async def _handle_listing(
@@ -103,7 +97,7 @@ class EconomyCommands:
         body: RequestBody | None,
         superuser: bool,
     ) -> Any:
-        return checked(await self.market.buy_listing(openid, positive(path["id"]), body.quantity))
+        return checked(await self.shop.buy_listing(openid, positive(path["id"]), body.quantity))
 
     async def _handle_cancel(
         self,
@@ -118,6 +112,7 @@ class EconomyCommands:
 
     def handlers(self):
         return {
+            "shop": self._handle_market,
             "shop_buy": self._handle_shop_buy,
             "market": self._handle_market,
             "market_detail": self._handle_market,

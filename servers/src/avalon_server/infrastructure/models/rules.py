@@ -1,7 +1,6 @@
 """核心库 core.db 中的规则模型。
 
-每张规则表都带 version 外键：新建草稿时把父版本的数据整份复制一份（写时复制），
-所以每个版本都完整保存在库里，回滚只需重新激活旧版本。
+每张规则表通过 version 外键关联规则记录。新修改直接写入当前生效记录，保留旧数据库的版本关系。
 结构化的部分（效果、属性字典、掉落列表）用 JSON 字段，格式由 avalon_contracts.rules 定义并校验。
 """
 
@@ -201,7 +200,7 @@ class RuleAudit(Model):
         "core.RuleVersion", null=True, related_name="audits", on_delete=fields.SET_NULL
     )
     actor = fields.CharField(max_length=64)
-    action = fields.CharField(max_length=32)  # create_draft / edit / activate / rollback ...
+    action = fields.CharField(max_length=32)  # create / update_item / rule_patch ...
     target = fields.CharField(max_length=128, default="")
     before = fields.JSONField(null=True)
     after = fields.JSONField(null=True)

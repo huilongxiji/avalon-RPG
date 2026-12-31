@@ -28,8 +28,10 @@ from avalon_server.domains.adventure.world_boss import WorldBossService
 from avalon_server.domains.economy.market import MarketService
 from avalon_server.domains.economy.repositories import (
     MarketServiceRepository,
+    ShopRepository,
     WalletServiceRepository,
 )
+from avalon_server.domains.economy.shop import ShopService
 from avalon_server.domains.economy.wallet import WalletService
 from avalon_server.domains.inventory.enhancement import EnhancementService
 from avalon_server.domains.inventory.equipment import EquipmentPolicy
@@ -70,6 +72,8 @@ class GameServices:
     dungeon: DungeonService
     equipment: EquipmentPolicy
     props: PropService
+    shop: ShopService
+    market: MarketService
     stock: WarehouseService
     bag: InventoryService
     wallet: WalletService
@@ -163,6 +167,10 @@ def compose_game(*, runtime, uow, rule_editor, item_ids) -> GameServices:
         uow=uow,
         wallet=wallet,
         repository=PropServiceRepository(),
+    )
+    shop = ShopService(
+        market=market, catalog=catalog, context=context, props=props, state=state, stock=stock,
+        tuning=tuning, uow=uow, wallet=wallet, repository=ShopRepository(),
     )
     sponsor = BenefitsService(
         bag=bag,
@@ -259,7 +267,7 @@ def compose_game(*, runtime, uow, rule_editor, item_ids) -> GameServices:
         views=views,
     )
     economy_commands = EconomyCommands(
-        market=market, props=props, repository=repository, tuning=tuning, views=views
+        market=market, shop=shop, tuning=tuning, views=views
     )
     adventure_commands = AdventureCommands(
         context=context,
@@ -276,7 +284,6 @@ def compose_game(*, runtime, uow, rule_editor, item_ids) -> GameServices:
         players=players,
         props=props,
         sponsor=sponsor,
-        tuning=tuning,
     )
     admin_commands = AdminCommands(
         bag=bag,
@@ -309,6 +316,8 @@ def compose_game(*, runtime, uow, rule_editor, item_ids) -> GameServices:
         bag=bag,
         stock=stock,
         props=props,
+        shop=shop,
+        market=market,
         equipment=equipment,
         dungeon=dungeon,
         overrides=overrides,

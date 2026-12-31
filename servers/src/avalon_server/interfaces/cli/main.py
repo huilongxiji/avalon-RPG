@@ -23,18 +23,32 @@ class MaintenanceCommands:
         self.settings = settings
         self.migrations = SchemaMigrator(settings.data_dir, settings.migrations_dir)
 
-    async def identity(self, command: str, username: str, password: str) -> None:
+    async def identity(
+        self, command: str, username: str, password: str = "",
+        *, openid: str | None = None, role: str = "",
+    ) -> None:
         from ...domains.identity.repository import IdentityRepository
         from ...domains.identity.service import IdentityService
 
         database = Database(self.settings.data_dir)
         await database.open()
         try:
-            service = IdentityService(IdentityRepository(), CoreUnitOfWork(), service_tokens={})
+            service = IdentityService(IdentityRepository(), CoreUnitOfWork())
             if command == "create-admin":
-                await service.create_superuser(username, password)
-            else:
+                await service.create_admin(username, password, openid)
+            elif command == "create-user":
+                if not openid:
+                    raise ValueError("创建用户需要玩家编号")
+                await service.create_user(username, openid)
+            elif command == "set-password":
                 await service.maintenance_password(username, password)
+            elif command == "bind-player" and openid:
+                await service.bind_player(username, openid)
+            elif command == "set-role":
+                await service.set_player_role(username, role)
+            else:
+                raise ValueError("未知的账号操作")
+            return None
         finally:
             await database.close()
 
@@ -78,21 +92,18 @@ class MaintenanceCommands:
                 repository, runtime, uow,
                 ItemIdAllocator(self.settings.data_dir, manifest["item_id_high_water"]),
             )
-            (_, data, _) = await editor.active()
-            (patched, categories, changed) = patch.apply(data)
-            if not categories:
-                print(f"规则补丁 {name} 已经应用过，没有改动。")
-                return
             async with uow.rules_transaction():
-                backup = await editor.create_snapshot(actor="maintenance", note=f"应用规则补丁 {name}")
                 (row, current, _) = await editor.active()
                 (patched, categories, changed) = patch.apply(current)
+                if not categories:
+                    print(f"规则补丁 {name} 已经应用过，没有改动。")
+                    return
                 await editor.commit_live(
                     row, patched, categories, actor="maintenance", action="rule_patch",
                     target=f"规则补丁 {name}", after={"effects": changed},
                 )
             print(f"已应用规则补丁 {name}：{patch.title}")
-            print(f"改动的效果：{'、'.join(changed)}；补丁前的规则已归档为版本 {backup.parent_id}，可在网站回滚。")
+            print(f"改动内容：{'、'.join(changed)}。")
         finally:
             await database.close()
 
@@ -130,16 +141,25 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--reload", action="store_true", help="只重载后端 Python 源码")
     commands = result.add_subparsers(dest="command")
     commands.add_parser("serve", help="启动后端")
-    commands.add_parser("migrate", help="应用表结构迁移，不转换旧业务数据")
+    commands.add_parser("migrate", help="应用数据库迁移，保留玩家数据")
     commands.add_parser("seed", help="仅为空规则库装入初始规则")
     commands.add_parser("hash-password", help="离线生成密码哈希，不连接数据库")
     for name, help_text in (
-        ("create-admin", "离线创建网站超级管理员"),
-        ("set-password", "离线重置网站密码并撤销会话"),
+        ("create-admin", "创建管理员，可同时绑定玩家编号"),
+        ("create-user", "创建普通用户并绑定玩家编号"),
+        ("set-password", "重置账号密码并清理管理员登录"),
+        ("bind-player", "为旧账号绑定玩家编号"),
+        ("set-role", "按 user_openid 或可信 user_id 设置玩家权限"),
     ):
         command = commands.add_parser(name, help=help_text)
-        command.add_argument("username")
-    patch = commands.add_parser("apply-rule-patch", help="一次性应用规则数据补丁（自动先归档备份）")
+        command.add_argument("username", metavar="PLAYER_ID" if name == "set-role" else "USERNAME")
+        if name in {"create-user", "bind-player"}:
+            command.add_argument("openid", help="玩家编号")
+        if name == "create-admin":
+            command.add_argument("--openid", help="首次绑定的玩家编号，不能替换已有绑定")
+        if name == "set-role":
+            command.add_argument("role", choices=["user", "admin"])
+    patch = commands.add_parser("apply-rule-patch", help="校验后将规则补丁直接应用到当前规则")
     patch.add_argument("name", help="补丁名，例如 2026-12-07-weapon-sets")
     reset = commands.add_parser("reset-data", help="备份后清空新版运行数据库，重新装入初始规则")
     reset.add_argument("--confirm", action="store_true", required=True, help="确认重置测试数据")
@@ -176,11 +196,16 @@ def main(argv: list[str] | None = None) -> int:
                     asyncio.run(maintenance.seed())
                 elif args.command == "apply-rule-patch":
                     asyncio.run(maintenance.rule_patch(args.name))
-                elif args.command in {"create-admin", "set-password"}:
-                    password = getpass.getpass("新密码（12～128 个字符）：")
-                    if password != getpass.getpass("再次输入新密码："):
-                        raise ValueError("两次密码不一致")
-                    asyncio.run(maintenance.identity(args.command, args.username, password))
+                elif args.command in {"create-admin", "create-user", "set-password", "bind-player", "set-role"}:
+                    password = ""
+                    if args.command in {"create-admin", "set-password"}:
+                        password = getpass.getpass("新密码（12～128 个字符）：")
+                        if password != getpass.getpass("再次输入新密码："):
+                            raise ValueError("两次密码不一致")
+                    asyncio.run(maintenance.identity(
+                        args.command, args.username, password, openid=getattr(args, "openid", None),
+                        role=getattr(args, "role", ""),
+                    ))
                     print("账号操作完成。")
                 else:
                     print("数据库表结构已更新。")

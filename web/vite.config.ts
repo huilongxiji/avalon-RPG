@@ -32,7 +32,10 @@ function avalonDynamicRemoteProxy(defaultOrigin: string): Plugin {
       const target = new URL(url, targetOrigin)
       const transport = target.protocol === 'https:' ? https : http
       const forwardHeaders: http.OutgoingHttpHeaders = { ...req.headers, host: target.host }
+      // 开发代理仅转发请求，后端不能将其识别为直连的可信事件来源。
+      forwardHeaders['x-forwarded-for'] = req.socket.remoteAddress || 'unknown'
       delete forwardHeaders['x-avalon-target']
+      delete forwardHeaders.cookie
       if (forwardHeaders.origin) forwardHeaders.origin = target.origin
       if (forwardHeaders.referer) forwardHeaders.referer = `${target.origin}/`
 
@@ -41,10 +44,7 @@ function avalonDynamicRemoteProxy(defaultOrigin: string): Plugin {
         { method: req.method, headers: forwardHeaders, timeout: 20_000 },
         (upRes) => {
           const outHeaders: http.OutgoingHttpHeaders = { ...upRes.headers }
-          if (Array.isArray(outHeaders['set-cookie'])) {
-            // 本地 HTTP 调试连接远程 HTTPS 后端时，剥离 Secure 以保证本机浏览器可落盘会话 Cookie
-            outHeaders['set-cookie'] = outHeaders['set-cookie'].map((c) => c.replace(/;\s*Secure/gi, ''))
-          }
+          delete outHeaders['set-cookie']
           res.writeHead(upRes.statusCode ?? 502, outHeaders)
           upRes.pipe(res)
         },
@@ -80,11 +80,12 @@ function avalonDynamicRemoteProxy(defaultOrigin: string): Plugin {
   }
 }
 
-// 后端默认地址来自 AVALON_API_URL 或 servers/.env；开发/预览时也支持在页面右上角动态切换任意远程服务器。
-export default defineConfig(({ mode }) => {
+// 开发时公开代理的目标地址，使会话能区分同一 Vite 端口背后的不同服务器。
+export default defineConfig(({ mode, command }) => {
   const api = apiOrigin(mode)
   return {
     plugins: [vue(), avalonDynamicRemoteProxy(api)],
+    define: { 'import.meta.env.AVALON_DEV_ORIGIN': JSON.stringify(command === 'serve' ? api : '') },
     envDir: fileURLToPath(new URL('.', import.meta.url)),
     envPrefix: 'AVALON_PUBLIC_',
     cacheDir: fileURLToPath(new URL('../data/cache/vite', import.meta.url)),
@@ -101,7 +102,17 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       hmr: !['0', 'false'].includes(process.env.AVALON_WEB_HMR ?? ''),
       proxy: {
-        '/ws': { target: api.replace(/^http/, 'ws'), ws: true, changeOrigin: true },
+        '/ws': {
+          target: api.replace(/^http/, 'ws'), ws: true, changeOrigin: true,
+          configure(proxy) {
+            function markProxy(outgoing: http.ClientRequest, req: http.IncomingMessage) {
+              outgoing.setHeader('x-forwarded-for', req.socket.remoteAddress || 'unknown')
+              outgoing.removeHeader('cookie')
+            }
+            proxy.on('proxyReq', markProxy)
+            proxy.on('proxyReqWs', markProxy)
+          },
+        },
       },
     },
     preview: { host: '127.0.0.1', port: 4173, strictPort: true },

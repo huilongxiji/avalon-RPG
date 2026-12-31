@@ -87,10 +87,6 @@ class PlayerService:
                 return row.name.strip()
         return None
 
-    async def openid_by_user_id(self, user_id: str) -> str | None:
-        row = await self.repository.account.filter(user_id=user_id).first()
-        return row.openid if row else None
-
     def exp_to_next_for(self, level: int) -> int:
         previous = 0
         for current_level in range(1, level + 1):

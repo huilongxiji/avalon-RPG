@@ -27,13 +27,26 @@ if str(SRC) not in sys.path:
 import nonebot  # noqa: E402
 from nonebot.adapters.onebot.v11 import Adapter as OneBotV11Adapter  # noqa: E402
 from nonebot.config import Env  # noqa: E402
+from nonebot.drivers import HTTPServerSetup, WebSocketServerSetup  # noqa: E402
+
+
+class VerifiedOneBot(OneBotV11Adapter):
+    """只通过 WebSocket 收取事件。"""
+
+    def setup_http_server(self, setup: HTTPServerSetup) -> None:
+        return None
+
+    def setup_websocket_server(self, setup: WebSocketServerSetup) -> None:
+        if (self.onebot_config.onebot_access_token or "").strip():
+            super().setup_websocket_server(setup)
+
 
 environment = Env(_env_file=BOT_DIR / ".env").environment
 env_file = BOT_DIR / f".env.{environment}"
 example = BOT_DIR / f".env.{environment}.example"
 if not env_file.is_file() and example.is_file():
     shutil.copyfile(example, env_file)
-    print(f"已生成机器人配置 {env_file.relative_to(ROOT)}，请填写 OneBot 令牌、管理员和后端地址。")
+    print(f"已生成机器人配置 {env_file.relative_to(ROOT)}，请填写 OneBot 连接凭据和后端地址。")
 
 # NoneBot 内部的 Env() 从工作目录查找 .env，因此显式传递选定环境。
 os.environ["ENVIRONMENT"] = environment
@@ -42,7 +55,10 @@ os.chdir(RUNTIME_DIR)
 nonebot.init(_env_file=(BOT_DIR / ".env", env_file))
 
 driver = nonebot.get_driver()
-driver.register_adapter(OneBotV11Adapter)
+driver.register_adapter(VerifiedOneBot)
+adapter_config = nonebot.get_adapter(VerifiedOneBot).onebot_config
+if not (adapter_config.onebot_access_token or "").strip():
+    nonebot.logger.warning("未配置 ONEBOT_ACCESS_TOKEN，反向 WebSocket 事件接收已关闭。")
 
 # 运行目录不在机器人目录下，按模块名 plugins.<名称> 加载，插件 ID 为目录名（game、status…）
 for plugin in sorted(info.name for info in pkgutil.iter_modules([str(PLUGINS)])):

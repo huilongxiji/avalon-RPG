@@ -11,7 +11,7 @@ avalon-RPG/
 │   │   ├── avalon_contracts/    共享数据模型、接口契约与错误码
 │   │   ├── avalon_engine/       纯 Python 战斗与规则计算引擎
 │   │   └── avalon_server/       FastAPI 应用、业务领域、HTTP/WS、存储
-│   ├── resources/rules/         版本化初始规则快照
+│   ├── resources/rules/         空规则库初始化用的规则种子和校验清单
 │   ├── sql/migrations/          core、stats、sim 的表结构迁移
 │   └── .env                     后端运行配置（不提交）
 ├── bot/
@@ -27,54 +27,78 @@ avalon-RPG/
 
 ## 启动后端
 
-需要 uv 和 Python 3.12；在 `servers/` 目录按 `servers/uv.lock` 启动：
+在 `servers/` 目录使用 uv 和 Python 3.12，依赖版本见 `servers/uv.lock`。
 
 ```sh
 cd servers
 uv run app.py
 ```
 
-开发调试可使用 `uv run app.py --reload`，自动监听 `servers/src/` 下源码变化，默认监听 `127.0.0.1:7900`。
+默认监听 `127.0.0.1:7900`。首次启动会创建 `servers/.env`、应用数据库迁移并为空规则库装入初始规则。开发时可运行 `uv run app.py --reload` 监听后端 Python 源码。系统环境变量优先于 `.env`。
 
-初次启动会自动生成 `servers/.env`、创建非空的 `AVALON_BOT_TOKEN` / `AVALON_SIM_TOKEN`、应用表结构迁移并装入初始规则（已有令牌和规则不会覆盖）。公网监听可在 `servers/.env` 中设置 `AVALON_API_HOST=0.0.0.0`。
+| 配置 | 默认值 | 用途 |
+| --- | --- | --- |
+| `AVALON_API_HOST` | `127.0.0.1` | 后端监听地址。远程直连可指定服务器内网网卡地址，或在限制端口访问来源后监听 `0.0.0.0` |
+| `AVALON_API_PORT` | `7900` | 后端 HTTP 与 WebSocket 共用端口 |
+| `AVALON_DATA_DIR` | 仓库根目录的 `data/` | 数据库、序列、锁及静态站点。测试时建议使用独立绝对路径 |
+| `AVALON_IDENTITY_SOURCES` | `127.0.0.1,::1` | 允许直接声明玩家身份的可信来源 IP，用逗号分隔。显式留空可关闭此能力 |
+| `AVALON_CORS_ORIGINS` | 空 | 允许跨域访问的管理网站来源，如 `https://admin.example.com`，留空仅允许同源 |
+
+**玩家编号是公开标识。** 可信来源能代玩家请求后端，包括带管理员角色的玩家。只有经过身份核验的专用服务才应使用该通道。默认配置会信任同机直连进程，共享主机需额外隔离。勿把公共代理、共享出口或普通客户端 IP 加入可信来源。部署检查见 [账号与来源管理](servers/docs/网站账号管理.md)。
+
+### 本地与服务器测试
+
+Apipost 的 `baseUrl` 填 `http://127.0.0.1:7900` 或 `http://服务器IP:后端端口`，不加 `/api/v1` 和结尾斜杠。公网访问凭据和业务数据请使用 HTTPS 或可信加密通道。可先匿名确认存活和就绪状态。
+
+```sh
+baseUrl=http://127.0.0.1:7900
+curl -i "$baseUrl/health/live"
+curl -i "$baseUrl/health/ready"
+```
+
+两次均应返回 HTTP 200 和 `{"ok":true}`。就绪检查返回 503 时，使用管理员登录会话或可信事件身份查询 `GET /api/v1/system/health`。详见 [Apipost 测试及权限说明](servers/docs/API协议.md)。
 
 ## 数据库与账号维护
 
-核心库位于 `data/core.db`（账号、规则、玩家、审计和统计 outbox），统计库位于 `data/stats.db`，模拟任务库位于 `data/sim/jobs.db`。后端停止状态下可在 `servers/` 目录执行维护命令：
+`data/core.db` 保存账号、规则、玩家、交易、审计和统计 outbox，`data/stats.db` 保存统计，`data/sim/jobs.db` 保存模拟任务。**升级前先停服备份完整数据目录，包含 `sequences/`。** 使用已有数据库时直接迁移，保留原玩家存档。升级后的旧账号处理见 [账号管理](servers/docs/网站账号管理.md)。
 
-```sh
-cd servers
-uv run app.py migrate
-uv run app.py seed
-uv run app.py create-admin 管理员用户名
-uv run app.py set-password 管理员用户名
-uv run app.py reset-data --confirm
-uv run app.py apply-rule-patch 补丁名
-```
+除启动命令及离线生成哈希外，以下维护操作需先停止后端。在 `servers/` 目录按需执行，示例账号名和编号请替换为自己的测试数据。
 
-`reset-data --confirm` 会先将现有 `core.db`、`stats.db`、`sim/jobs.db` 一致性备份至 `data/backups/`，再重建表结构并装入初始规则（生效版本含 272 件装备、67 套套装、87 个效果、26 条公式、117 只怪物）。
+| 命令 | 用途 |
+| --- | --- |
+| `uv run app.py migrate` | 应用表结构迁移 |
+| `uv run app.py seed` | 仅为空规则库装入初始规则 |
+| `uv run app.py create-admin operator` | 创建网站管理员，交互设置密码。可追加 `--openid 玩家编号` 首次绑定 |
+| `uv run app.py create-user tester 玩家编号` | 离线创建普通用户并绑定玩家 |
+| `uv run app.py bind-player operator 玩家编号` | 首次绑定已有账号，不能改绑 |
+| `uv run app.py set-role 玩家编号 admin` | 按已登记的 `user_openid` 或 `user_id` 授予管理员权限，改用 `user` 恢复普通用户 |
+| `uv run app.py set-password operator` | 设置网站密码，撤销原有登录会话 |
+| `uv run app.py hash-password` | 只生成密码哈希，不连接数据库、不修改账号 |
+| `uv run app.py apply-rule-patch 补丁名` | 校验、编译并更新当前规则，记录审计。已生效的补丁会跳过 |
 
-`apply-rule-patch` 一次性应用 `servers/src/avalon_server/domains/rules/patches.py` 里登记的规则数据补丁：先把当前规则归档为备份版本（可在网站回滚），再整体校验后写入；已应用过的补丁会跳过。重置数据后需要重新执行仍然适用的补丁（目前为 `2026-12-07-weapon-sets`、`2026-12-09-nvyao-round`、`2026-12-09-magic-resist`、`2026-12-10-world-boss`，按顺序执行）。
+**`uv run app.py reset-data --confirm` 会清空运行数据库，仅用于重置隔离测试环境。** 命令先备份三个数据库至数据目录的 `backups/`，再重建表结构和初始规则。重置后可按 [PATCHES](servers/src/avalon_server/domains/rules/patches.py) 的登记顺序重新执行仍适用的补丁。规则补丁不会自动备份。
 
 ## 各接入端说明
 
-- **NoneBot（`bot/nonebot`）**：在 `.env.dev` 中将 `AVALON_API_URL` 指向后端地址，`AVALON_API_TOKEN` 填入 `servers/.env` 的 `AVALON_BOT_TOKEN`，执行 `uv run bot.py`。
-  - QQ 接入由使用者自行选择并配置任意 OneBot V11 实现（例如 goqbot），程序不放在本仓库。用反向 WebSocket 连接 `ws://<HOST>:<PORT>/onebot/v11/ws`，`access_token` 与 `.env.dev` 的 `ONEBOT_ACCESS_TOKEN` 一致。
-  - 实现支持的扩展能力在 `.env.dev` 里声明：`GAME_SEND_MODE`（markdown / text）、`ONEBOT_PLAYER_ID`（openid / QQ 号）、`ONEBOT_INTERACTION`（按钮回调）、`ONEBOT_OPENID_LOOKUP`（get_openid）、`QQ_BOT_APPID`（群聊头像）。玩家按身份存档，换成另一种身份等于换一批新玩家。
-  - 后端接口有变化时，在 `bot/nonebot` 执行 `uv run python tools/sync_sdk.py` 同步 SDK 用的接口定义；`--check` 只检查不修改。
-- **桌面模拟器（并列仓库 `../avalon`）**：在“API 设置”中填写后端地址与 `servers/.env` 的 `AVALON_SIM_TOKEN`，拉取 `/api/v1/sim/desktop/catalog` 后在本地执行同源 `avalon_engine` 模拟。
-- **Vue 网页端（`web/`）**：执行 `npm ci && npm run dev` 连接后端 API，或 `npm run build` 输出至 `data/web/dist`。
+- **NoneBot（`bot/nonebot/`）** 在 `.env.dev` 中将 `AVALON_API_URL` 指向后端，执行 `uv run bot.py`。使用任意支持 OneBot V11 的实现通过反向 WebSocket 连接 `ws://<HOST>:<PORT>/onebot/v11/ws`，配置与 `ONEBOT_ACCESS_TOKEN` 一致的连接凭据。后端仅应信任这台 Bot 主机实际直连时的源 IP。
+  - 玩家发送 `/注册`，Bot 从事件读取 `user_openid`，缺失时使用 `user_id`。服务器保存身份绑定。新玩家发送 `/签到` 创建角色，已有玩家继续使用相同身份的存档。
+  - `/商城 世界币` 和 `/商城 土罐` 查看系统道具、经验加成和副本礼盒。`/市场` 查看系统或玩家寄售的装备。玩家只能上架背包中的可交易装备。
+  - 后端契约变化后在 `bot/nonebot/` 执行 `uv run python tools/sync_sdk.py` 同步 SDK。追加 `--check` 只检查差异。
+- **模拟器** 可在受信任的服务端代已核验的用户调用模拟 API。任务按账号隔离。普通桌面客户端不应直接声明任意玩家编号。
+- **Vue 管理端（`web/`）** 仅管理员可以登录。运行 `npm ci && npm run dev` 连接后端，或运行 `npm run build` 输出至 `data/web/dist`。
 
 ## 接口与鉴权
 
-所有业务接口位于 `/api/v1`：
+后端共提供 127 个 HTTP 操作和 2 条 WebSocket 连接。所有受保护请求只发送一个 `Authorization: Bearer {{botToken}}`。后端以账号角色 `user` 或 `admin` 判定权限。
 
-- `/health/live`、`/health/ready`：匿名健康与就绪探针。
-- `/api/v1/system/health`：鉴权后的数据库、生效规则版本及模拟队列详情。
-- `/docs`、`/redoc`、`/openapi.json`：仅网站 `admin`/`super` 会话可访问。
-- `/ws/live`：规则与状态事件流；`/ws/sim/{job_id}`：按服务身份隔离的模拟进度。
+- 登录网站或从普通测试机调试管理接口时，向 `POST /api/v1/auth/login` 提交管理员账号密码。成功后从**响应头** `Authorization` 读取登录会话，取 `Bearer ` 后的内容作为 `botToken`，有效期 8 小时。
+- 只有可信直连来源可以在 `botToken` 填已核验的玩家编号。注册请求也要带此请求头。调用 `GET /api/v1/auth/me` 核对 `role`、`openid` 和 `user_id`。
+- 用户和管理员均可操作已绑定的本人角色、购买商品、使用本人模拟任务。账号、规则、玩家管理、商城维护、统计及接口定义仅向管理员开放。
+- `/ws/live` 仅管理员可订阅。`/ws/sim/{job_id}` 仅任务所属账号可订阅。
 
-代码检查：
+[API 协议](servers/docs/API协议.md) 包含 Apipost 调试步骤、商城与市场的接口参数。Bot 接入可查阅 [玩家 API 与指令对照](servers/docs/玩家API与指令对照.md)。
+
+## 代码检查
 
 ```sh
 cd servers

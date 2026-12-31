@@ -6,7 +6,6 @@ from collections.abc import Iterable
 from dataclasses import fields
 from datetime import datetime, timezone
 
-from avalon_contracts.errors import GameError
 from avalon_contracts.rules.effect import EffectDef
 from avalon_contracts.rules.formula import FormulaDef
 from avalon_contracts.rules.item import ItemDef, SetDef, SetTier
@@ -34,7 +33,7 @@ from avalon_server.infrastructure.models.rules import (
     StatDefRow,
 )
 
-ACTIVE, DRAFT, ARCHIVED, DISCARDED = "active", "draft", "archived", "discarded"
+ACTIVE, ARCHIVED = "active", "archived"
 
 
 def _rows(
@@ -107,33 +106,32 @@ class RuleRepository:
     def __init__(self, uow):
         self.uow = uow
 
-    async def save_version(
-        self,
-        data: RuleData,
-        *,
-        actor: str,
-        note: str = "",
-        activate: bool = False,
-        parent_id: int | None = None,
-    ) -> int:
-        """把 data 存成一个新版本（先编译检查，有问题抛 RuleError，什么都不写）。返回版本号。"""
+    async def has_versions(self) -> bool:
+        return await RuleVersion.exists()
+
+    async def insert_initial(self, data: RuleData, *, actor: str, note: str) -> int:
+        """仅在空库初始化事务中调用，后续修改直接写入当前规则。"""
         data.compile()
-        async with self.uow.transaction():
-            version = await RuleVersion.create(
-                parent_id=parent_id, status=DRAFT, note=note, created_by=actor
-            )
-            for model, rows in _rows(version.id, data):
-                if rows:
-                    await model.bulk_create(rows)
-            await RuleAudit.create(
-                version=version,
-                actor=actor,
-                action="create",
-                target=f"版本 {version.id}",
-                after=data.counts(),
-            )
-            if activate:
-                await self._activate(version, actor)
+        version = await RuleVersion.create(
+            status=ACTIVE, note=note, created_by=actor, activated_at=datetime.now(timezone.utc)
+        )
+        for model, rows in _rows(version.id, data):
+            if rows:
+                await model.bulk_create(rows)
+        await RuleAudit.create(
+            version=version,
+            actor=actor,
+            action="create",
+            target=f"版本 {version.id}",
+            after=data.counts(),
+        )
+        await RuleAudit.create(
+            version=version,
+            actor=actor,
+            action="activate",
+            target=f"版本 {version.id}",
+            before={"active": []},
+        )
         return version.id
 
     async def replace_rows(self, version_id: int, data: RuleData, only: Iterable[str]) -> None:
@@ -142,32 +140,6 @@ class RuleRepository:
             await model.filter(version_id=version_id).delete()
             if rows:
                 await model.bulk_create(rows)
-
-    async def activate_version(self, version_id: int, *, actor: str) -> None:
-        """让一个版本生效（先编译检查）。原来生效的版本改为已归档。"""
-        data = await self.load_data(version_id)
-        data.compile(version_id)
-        async with self.uow.transaction():
-            version = await RuleVersion.get(id=version_id)
-            await self._activate(version, actor)
-
-    async def _activate(self, version: RuleVersion, actor: str) -> None:
-        previous = (
-            await RuleVersion.filter(status=ACTIVE)
-            .exclude(id=version.id)
-            .values_list("id", flat=True)
-        )
-        await RuleVersion.filter(id__in=list(previous)).update(status=ARCHIVED)
-        version.status = ACTIVE
-        version.activated_at = datetime.now(timezone.utc)
-        await version.save(update_fields=["status", "activated_at"])
-        await RuleAudit.create(
-            version=version,
-            actor=actor,
-            action="activate",
-            target=f"版本 {version.id}",
-            before={"active": list(previous)},
-        )
 
     async def load_data(self, version_id: int) -> RuleData:
         """读出一个版本的全部数据（按编号/代号排序，和写入时的顺序无关）。"""
@@ -310,35 +282,14 @@ class RuleRepository:
             return None
         return (await self.load_data(version_id)).compile(version_id)
 
-    async def draft_row(self):
-        return await RuleVersion.filter(status=DRAFT).order_by("-id").first()
-
     async def version(self, version_id):
         return await RuleVersion.get_or_none(id=version_id)
-
-    async def versions(self):
-        return await RuleVersion.all().order_by("-id")
 
     async def audit(self, **fields):
         return await RuleAudit.create(**fields)
 
-    async def discard(self, row):
-        await self.replace_rows(row.id, RuleData(), [f.name for f in fields(RuleData)])
-        row.status = DISCARDED
-        await row.save(update_fields=["status"])
-
-    async def commit_draft(
-        self, row, data, categories, *, actor, action, target, before=None, after=None
-    ):
-        current = await self.version(row.id)
-        if current is None or current.status != DRAFT:
-            raise GameError("rules_not_draft")
-        await self.replace_rows(row.id, data, categories)
-        await self.audit(
-            version=row, actor=actor, action=action, target=target, before=before, after=after
-        )
-
     async def published_props(self):
+        # 旧数据库中已归档的道具编号仍可能关联玩家资产。
         versions = await RuleVersion.filter(status__in=[ACTIVE, ARCHIVED]).values_list(
             "id", flat=True
         )

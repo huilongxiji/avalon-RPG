@@ -14,9 +14,27 @@ from avalon_contracts.api.game_views import RESPONSES
 from avalon_contracts.common import ApiResponse
 from avalon_contracts.errors import GameError
 
+from . import tags
 from .auth import container, player_actor
 
-router = APIRouter(prefix="/api/v1", tags=["玩家"], dependencies=[Depends(player_actor)])
+router = APIRouter(prefix="/api/v1", dependencies=[Depends(player_actor)])
+
+# The game dispatcher reads these flags from request.query_params, separately from path values.
+MARKET_QUERY = {
+    "parameters": [
+        {
+            "name": name,
+            "in": "query",
+            "required": False,
+            "schema": {"type": "boolean", "default": False},
+            "description": description,
+        }
+        for name, description in (
+            ("mine", "传 true 仅列出本人寄售的装备，包括暂停出售的挂单。"),
+            ("with_rules", "传 true 返回 items 和交易规则 rules，省略时直接返回挂单数组。"),
+        )
+    ]
+}
 
 
 def endpoint(operation: Operation):
@@ -24,6 +42,10 @@ def endpoint(operation: Operation):
         actor = request.state.player_actor
         if operation.admin and not actor.superuser:
             raise GameError("forbidden")
+        if not actor.subject:
+            if not operation.admin:
+                raise GameError("forbidden", "请先绑定自己的玩家身份")
+            actor = replace(actor, subject=request.state.account_owner)
         owner = values.get("openid", actor.subject)
         if owner != actor.subject and not operation.admin:
             raise GameError("forbidden", "只能操作自己的角色")
@@ -50,4 +72,6 @@ def endpoint(operation: Operation):
 
 for operation in OPERATIONS:
     router.add_api_route(operation.path, endpoint(operation), methods=[operation.method], summary=operation.title,
+                         tags=[tags.ADMIN if operation.admin else tags.DATA],
+                         openapi_extra=MARKET_QUERY if operation.key == "market" else None,
                          operation_id="game_" + operation.key, response_model=ApiResponse[RESPONSES[operation.key]])

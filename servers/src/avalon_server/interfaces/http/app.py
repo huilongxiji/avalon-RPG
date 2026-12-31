@@ -1,22 +1,34 @@
 """HTTP framework composition. Backend lifecycle is injected by the application."""
 from __future__ import annotations
 
+import json
 import logging
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
-from fastapi.responses import JSONResponse
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.exceptions import HTTPException
 
 from avalon_contracts.common import ApiResponse
 from avalon_contracts.errors import GameError
 from avalon_server.domains.identity.repository import User
 
-from . import accounts, game, rules, simulation, sponsor_gems, statistics, system, websockets
-from .auth import require_role
+from . import (
+    accounts,
+    game,
+    rules,
+    shop,
+    simulation,
+    sponsor_gems,
+    statistics,
+    system,
+    tags,
+    websockets,
+)
+from .auth import admin_user
 from .static import mount_web
 
 log = logging.getLogger('avalon_server.http')
@@ -50,7 +62,7 @@ def _message(error: dict) -> str:
 
 def create_http_app(container, lifespan=None) -> FastAPI:
     app = FastAPI(title='阿瓦隆 API', version='1.0.0', lifespan=lifespan,
-                  docs_url=None, redoc_url=None, openapi_url=None)
+                  docs_url=None, redoc_url=None, openapi_url=None, openapi_tags=tags.OPENAPI_TAGS)
     app.state.container = container
     cors_origins = getattr(container.settings, 'cors_origins', ())
     if cors_origins:
@@ -59,14 +71,13 @@ def create_http_app(container, lifespan=None) -> FastAPI:
             CORSMiddleware,
             allow_origins=[] if wildcard else list(cors_origins),
             allow_origin_regex=r'https?://.*' if wildcard else None,
-            allow_credentials=True,
+            allow_credentials=False,
+            expose_headers=["Authorization"],
             allow_methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
             allow_headers=[
                 'Content-Type',
-                'X-Avalon-Client',
-                'X-CSRF-Token',
-                'X-Avalon-Session',
-                'X-Avalon-Session-Mode',
+                'Authorization',
+                'Idempotency-Key',
             ],
         )
 
@@ -85,7 +96,11 @@ def create_http_app(container, lifespan=None) -> FastAPI:
         status = {'unauthorized': 401, 'forbidden': 403, 'unavailable': 503,
                   'rate_limited': 429, 'conflict': 409, 'rules_conflict': 409,
                   'not_found': 404, 'website_user_not_found': 404}.get(exc.code, 400)
-        return JSONResponse(status_code=status, content=ApiResponse.failure(exc.code, exc.message, **exc.detail).model_dump(mode='json'))
+        return JSONResponse(
+            status_code=status,
+            content=ApiResponse.failure(exc.code, exc.message, **exc.detail).model_dump(mode="json"),
+            headers={"WWW-Authenticate": "Bearer"} if status == 401 else None,
+        )
 
     @app.exception_handler(RequestValidationError)
     async def invalid(_: Request, exc: RequestValidationError):
@@ -107,29 +122,36 @@ def create_http_app(container, lifespan=None) -> FastAPI:
         log.exception('未处理的请求错误', exc_info=exc)
         return JSONResponse(status_code=500, content=ApiResponse.failure('internal').model_dump(mode='json'))
 
-    @app.get('/health/live', include_in_schema=False)
+    @app.get('/health/live', tags=[tags.HEALTH], include_in_schema=False)
     async def live():
         return {'ok': True}
 
-    @app.get('/health/ready', include_in_schema=False)
+    @app.get('/health/ready', tags=[tags.HEALTH], include_in_schema=False)
     async def ready():
         ok = bool(container.ready and (await container.health())['ok'])
         return JSONResponse(status_code=200 if ok else 503, content={'ok': ok})
 
-    @app.get('/openapi.json', include_in_schema=False)
-    async def openapi(user: Annotated[User, Depends(require_role('admin'))]):
+    @app.get('/openapi.json', tags=[tags.ADMIN], include_in_schema=False)
+    async def openapi(user: Annotated[User, Depends(admin_user)]):
         return JSONResponse(app.openapi())
 
-    @app.get('/docs', include_in_schema=False)
-    async def docs(user: Annotated[User, Depends(require_role('admin'))]):
-        return get_swagger_ui_html(openapi_url='/openapi.json', title='阿瓦隆 API 文档')
+    @app.get('/docs', tags=[tags.ADMIN], include_in_schema=False)
+    async def docs(user: Annotated[User, Depends(admin_user)]):
+        # A browser would not forward the initial Bearer header to a second schema request.
+        return get_swagger_ui_html(openapi_url='', title='阿瓦隆 API 文档',
+                                   swagger_ui_parameters={'spec': app.openapi(), 'validatorUrl': None})
 
-    @app.get('/redoc', include_in_schema=False)
-    async def redoc(user: Annotated[User, Depends(require_role('admin'))]):
-        return get_redoc_html(openapi_url='/openapi.json', title='阿瓦隆 API 文档')
+    @app.get('/redoc', tags=[tags.ADMIN], include_in_schema=False)
+    async def redoc(user: Annotated[User, Depends(admin_user)]):
+        spec = json.dumps(app.openapi(), ensure_ascii=True).replace('<', r'\u003c')
+        return HTMLResponse(f"""<!doctype html><html lang="zh-CN">
+            <head><meta charset="utf-8"><title>阿瓦隆 API 文档</title></head>
+            <body style="margin:0"><div id="redoc"></div>
+            <script src="https://cdn.jsdelivr.net/npm/redoc@2/bundles/redoc.standalone.js"></script>
+            <script>Redoc.init({spec}, {{}}, document.getElementById('redoc'))</script></body></html>""")
 
     for router in (accounts.router, rules.router, game.router, simulation.router,
-                   statistics.router, system.router, websockets.router, sponsor_gems.router):
+                   statistics.router, system.router, websockets.router, sponsor_gems.router, shop.router):
         app.include_router(router)
     mount_web(app, container.settings.data_dir)
     return app

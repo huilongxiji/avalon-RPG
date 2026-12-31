@@ -11,7 +11,6 @@ from ..domains.identity.repository import IdentityRepository
 from ..domains.identity.service import IdentityService
 from ..domains.rules.editing import RuleEditor
 from ..domains.rules.management import RuleManager
-from ..domains.rules.publication import RulePublication
 from ..domains.rules.queries import RuleQueryService
 from ..domains.rules.repository import RuleRepository
 from ..domains.rules.runtime import RuleRuntime
@@ -61,18 +60,12 @@ class ApplicationContainer:
             self.rule_editor = RuleEditor(
                 self.rule_repository, self.rule_runtime, self.uow, self.item_ids, events=self.events
             )
-            self.rule_publication = RulePublication(
-                self.rule_repository, self.rule_runtime, self.uow, self.rule_editor
-            )
             self.rule_management = RuleManager(self.rule_editor, self.rule_repository, self.uow)
             self.rule_queries = RuleQueryService(self.rule_runtime, self.rule_editor)
             self.identity = IdentityService(
                 IdentityRepository(),
                 self.uow,
-                service_tokens=self.settings.service_tokens,
-                web_cookie_secure=self.settings.web_cookie_secure,
             )
-            await self.identity.initialize()
             self.game_services = compose_game(
                 runtime=self.rule_runtime,
                 uow=self.uow,

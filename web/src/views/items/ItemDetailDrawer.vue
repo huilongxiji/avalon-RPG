@@ -251,8 +251,8 @@ const allEffects = computed<{ where: string; effect: EffectDetail }[]>(() => {
               克隆新建
             </el-button>
             <el-tooltip
-              :disabled="rules.publishable"
-              content="删除全服装备需要管理员（admin）或超级管理员（super）权限"
+              :disabled="rules.canEdit"
+              content="删除全服装备需要管理员权限"
               placement="bottom"
             >
               <span>
@@ -260,7 +260,7 @@ const allEffects = computed<{ where: string; effect: EffectDetail }[]>(() => {
                   size="small"
                   type="danger"
                   plain
-                  :disabled="!rules.publishable"
+                  :disabled="!rules.canEdit"
                   @click="onDelete"
                 >
                   删除

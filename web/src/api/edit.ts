@@ -1,28 +1,15 @@
-// 规则实时修改接口：装备、公式、表达式语法检查与沙盒试算、全量自检、快照备份与回滚。
+// 规则实时修改接口：装备、公式、表达式语法检查与沙盒试算、全量自检。
 // 所有单项保存后后端自动编译校验并立即写入当前生效规则版本，无需草稿激活流程。
 import { h } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { request, RequestError } from './client'
 import type { FormulaDef, FormulaRef, ItemDef, ItemDetail } from './catalog'
 
-export interface VersionInfo {
-  id: number
-  parent_id: number | null
-  status: 'draft' | 'active' | 'archived' | 'discarded'
-  note: string
-  created_by: string
-  created_at: string | null
-  activated_at: string | null
-}
-
 export interface RuleState {
-  active: VersionInfo | null
-  draft: VersionInfo | null
-  changes: number
+  active: { id: number } | null
   editable: boolean
   publishable: boolean
 }
-export type DraftState = RuleState
 
 export interface ValidateResult {
   ok: boolean
@@ -40,13 +27,6 @@ export interface ExprEvalResult extends ExprCheckResult {
   value: number | boolean | null
 }
 
-export const STATUS_LABELS: Record<VersionInfo['status'], string> = {
-  draft: '草稿',
-  active: '当前生效',
-  archived: '历史快照',
-  discarded: '已废弃',
-}
-
 const E = '/api/v1/rules'
 const json = (body: unknown) => ({ body: JSON.stringify(body) })
 
@@ -60,11 +40,7 @@ export const fetchRuleState = async (): Promise<RuleState> => {
     throw e
   }
 }
-export const fetchDraftState = fetchRuleState
-export const fetchVersions = () => request<VersionInfo[]>(`${E}/versions`)
-export const createSnapshot = (note = '') => request<VersionInfo>(`${E}/snapshots`, { method: 'POST', ...json({ note }) })
 export const validateRules = () => request<ValidateResult>(`${E}/validate`, { method: 'POST' })
-export const rollbackTo = (id: number) => request<VersionInfo>(`${E}/versions/${id}/rollback`, { method: 'POST' })
 
 export const createItem = (item: ItemDef) =>
   request<ItemDetail>(`${E}/items`, { method: 'POST', ...json(item) })

@@ -1,13 +1,15 @@
-"""Verified identity carried between interfaces and use cases, never raw request headers."""
+"""Verified identity passed to game use cases. Never trust client-provided roles."""
 from dataclasses import dataclass
 from typing import Literal
 
 
 @dataclass(frozen=True, slots=True)
 class RequestContext:
-    kind: Literal['website', 'bot', 'sim', 'maintenance']
     subject: str
-    request_id: str = ''
-    superuser: bool = False
-    role: str | None = None
-    ip: str = ''
+    role: Literal["user", "admin"]
+    request_id: str = ""
+    ip: str = ""
+
+    @property
+    def superuser(self) -> bool:
+        return self.role == "admin"

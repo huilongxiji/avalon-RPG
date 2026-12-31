@@ -17,11 +17,8 @@ import hashlib
 import secrets
 
 from avalon_contracts.api.game_results import (
-    BuyResult,
-    GiftBoxInfo,
     PropResult,
     WarehouseRow,
-    WorldShopResult,
 )
 from avalon_server.domains.common.constants import (
     DUNGEON_CHARM_EFFECTS,
@@ -40,7 +37,7 @@ from avalon_server.domains.inventory.repositories import PropServiceRepository
 
 
 class PropService:
-    """执行道具效果、限次兑换、商城购买和道具合成。"""
+    """执行道具效果、限次兑换、商城经验加成和道具合成。"""
 
     def __init__(
         self,
@@ -119,38 +116,6 @@ class PropService:
                 await self.stock.take_quantity(openid, found.id, take)
         return AdjustResult(ok=True, removed=take, current=held - take)
 
-    def find_gift_box(self, dungeon_name: str) -> GiftBoxInfo | None:
-        """按副本名找随机礼盒道具（效果 equip、所属副本是这个副本）。"""
-        found = next(
-            (
-                p
-                for p in sorted(self.context.rules().props.values(), key=lambda p: p.id)
-                if p.effect == "equip" and p.dungeon == dungeon_name
-            ),
-            None,
-        )
-        return GiftBoxInfo(name=found.name, value=found.value) if found else None
-
-    async def buy_prop(self, openid: str, name: str, cost: int, quantity: int = 1) -> BuyResult:
-        """花代币购买道具入仓库。"""
-        if _bad(cost) or _bad(quantity):
-            return BuyResult(ok=False, error="bad_qty")
-        total_cost = cost * quantity
-        async with self.uow.transaction():
-            if not await self.repository.player.exists(openid=openid):
-                return BuyResult(ok=False, error="no_user", name=name)
-            found = self.context.prop_by_name(name)
-            if found is None:
-                return BuyResult(ok=False, error="unknown", name=name)
-            balance = int((await self.state.wallet(openid)).coins)
-            if balance < total_cost:
-                return BuyResult(
-                    ok=False, error="no_coins", name=name, cost=total_cost, coins=balance
-                )
-            coins = await self.wallet.credit_coins(openid, -total_cost)
-            total = await self.stock.add_warehouse(openid, found.id, quantity)
-        return BuyResult(ok=True, name=found.name, cost=total_cost, coins=coins, quantity=total)
-
     async def shop_exp_status(self, openid: str) -> dict:
         """世界币商城的副本经验加成：已买次数、当前等级最多可买次数（等级 ÷ 每多少级）、现在一共加成多少 %。"""
         conf = self.tuning.value("world_shop_exp")
@@ -166,68 +131,6 @@ class PropService:
         """副本经验额外加成 %（世界币商城买的，永久）。"""
         row = await self.repository.shop_exp.get_or_none(player_id=openid)
         return int(row.bought) * int(self.tuning.value("world_shop_exp")["pct"]) if row else 0
-
-    async def _buy_shop_exp(self, openid: str, quantity: int) -> WorldShopResult:
-        name = "副本经验加成"
-        async with self.uow.transaction():
-            if not await self.repository.player.exists(openid=openid):
-                return WorldShopResult(ok=False, error="no_user")
-            status = await self.shop_exp_status(openid)
-            detail = {"name": name, "kind": "exp", "quantity": quantity, "bought": status["bought"],
-                      "limit": status["limit"], "level": status["level"], "exp_pct": status["exp_pct"],
-                      "levels": status["levels"]}
-            if status["bought"] + quantity > status["limit"]:
-                return WorldShopResult(ok=False, error="limit", **detail)
-            balance = int((await self.state.wallet(openid)).world_coins)
-            cost = status["price"] * quantity
-            if balance < cost:
-                return WorldShopResult(ok=False, error="no_coins", cost=cost, world_coins=balance, **detail)
-            await self.wallet.credit_world_coins(openid, -cost)
-            row = await self.repository.shop_exp.get_or_none(player_id=openid)
-            if row is None:
-                row = await self.repository.shop_exp.create(player_id=openid, bought=quantity)
-            else:
-                row.bought = int(row.bought) + quantity
-                await self.repository.save(row, update_fields=["bought"])
-            bought = int(row.bought)
-            return WorldShopResult(
-                ok=True, name=name, kind="exp", quantity=quantity, cost=cost, world_coins=balance - cost,
-                bought=bought, limit=status["limit"], level=status["level"], exp_pct=bought * status["pct"],
-                levels=status["levels"],
-            )
-
-    async def buy_world_prop(self, openid: str, index: int, quantity: int = 1) -> WorldShopResult:
-        """世界币商城：1=强化道具随机礼盒、2=副本道具随机礼盒（单价见设定），3=永久副本经验加成。"""
-        if index not in (1, 2, 3):
-            return WorldShopResult(ok=False, error="bad_index")
-        if _bad(quantity):
-            return WorldShopResult(ok=False, error="bad_qty")
-        if index == 3:
-            return await self._buy_shop_exp(openid, quantity)
-        name = self.tuning.value("world_shop_items")[index - 1]
-        async with self.uow.transaction():
-            if not await self.repository.player.exists(openid=openid):
-                return WorldShopResult(ok=False, error="no_user")
-            box = self.context.prop_by_name(name)
-            if box is None:
-                return WorldShopResult(ok=False, error="unknown", name=name)
-            w = await self.state.wallet(openid)
-            balance = int(w.world_coins)
-            cost = self.tuning.value("world_shop_price") * quantity
-            if balance < cost:
-                return WorldShopResult(
-                    ok=False,
-                    error="no_coins",
-                    name=name,
-                    quantity=quantity,
-                    cost=cost,
-                    world_coins=balance,
-                )
-            await self.wallet.credit_world_coins(openid, -cost)
-            total = await self.stock.add_warehouse(openid, box.id, quantity)
-            return WorldShopResult(
-                ok=True, name=name, quantity=total, cost=cost, world_coins=balance - cost
-            )
 
     async def _set_buff(self, openid: str, effect: str, amount: int, note: str = "") -> None:
         """同类符咒（强化类 / 副本类）只生效一种：新用的覆盖之前的。"""
@@ -599,25 +502,6 @@ class PropService:
             row.used = True
             await self.repository.save(row, update_fields=["used"])
         return PropResult(ok=True, name=found.name, quantity=total, detail=str(row.quantity))
-
-    async def buy_gift_box(self, openid: str, dungeon_id: int, quantity: int = 1) -> BuyResult:
-        """ "商城 土罐 <副本编号>"：买这个副本的随机礼盒（需要 副本号×5+2 级）。
-        错误：no_dungeon、level（等级不够，name 里是需要的等级）、no_box、no_price。"""
-        d = self.catalog.dungeon(dungeon_id)
-        if d is None:
-            return BuyResult(ok=False, error="no_dungeon")
-        player = await self.state.get_player(openid)
-        if player is None:
-            return BuyResult(ok=False, error="no_user")
-        unlock_lv = self.catalog.dungeon_unlock_level(d.id)
-        if player.level < unlock_lv:
-            return BuyResult(ok=False, error="level", name=str(unlock_lv), required=unlock_lv, level=player.level)
-        box = self.find_gift_box(d.name)
-        if box is None:
-            return BuyResult(ok=False, error="no_box")
-        if box.value <= 0:
-            return BuyResult(ok=False, error="no_price", name=box.name)
-        return await self.buy_prop(openid, box.name, box.value, quantity)
 
     def easter_codes(self) -> set[str]:
         raw = self.tuning.value("easter_codes")

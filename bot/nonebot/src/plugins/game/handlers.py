@@ -14,7 +14,7 @@ from sdk import ApiError
 from tool import onebot
 from tool.markdown import build_buttons_json, paginate, plain_text
 
-from .dependencies import GameCall
+from .dependencies import CurrentCaller, GameCall, api_player_id
 from .flows import client, run_command, show_detail
 from .reply import Reply, text
 
@@ -71,15 +71,25 @@ async def send_reply(matcher: Matcher, event: Event, reply: Reply, player: str) 
     await onebot.send_markdown(matcher, event, pages, keyboard=await _keyboard(reply))
 
 
+async def handle_register(event: MessageEvent, matcher: Matcher, caller: CurrentCaller) -> None:
+    try:
+        await client().register(caller.openid, str(event.user_id))
+        reply = text("注册成功。发送「签到」创建角色，发送「帮助」查看指令。")
+    except ApiError as exc:
+        reply = text(exc.message)
+    await send_reply(matcher, event, reply, caller.openid)
+
+
 async def handle_command(event: MessageEvent, matcher: Matcher, call: GameCall) -> None:
     caller = call.caller
     try:
+        user = await client().me(caller.openid, str(event.user_id))
         sender = event.sender
         group = getattr(event, 'group_id', None)
         await client().player(caller.openid, request_id=caller.request_id + ':profile').role.sync_profile(
             user_id=event.get_user_id(), name=str(sender.card or sender.nickname or '')[:128],
             group_id=group if isinstance(group, int) and group > 0 else None)
-        reply = await run_command(call.command, call.arguments, openid=caller.openid, superuser=caller.superuser,
+        reply = await run_command(call.command, call.arguments, openid=caller.openid, superuser=user['role'] == 'admin',
                                   request_id=caller.request_id, session=caller.session, mentions=call.mentions,
                                   prefix=caller.prefix)
     except ApiError as exc:
@@ -93,7 +103,7 @@ def battle_click(event: NoticeEvent) -> bool:
 
 async def handle_battle_click(bot: Bot, event: NoticeEvent, matcher: Matcher) -> None:
     try:
-        player = onebot.player_id(event)
+        player = api_player_id(event)
     except onebot.IdentityError:
         return
     interaction = onebot.interaction_id(event)
@@ -104,4 +114,9 @@ async def handle_battle_click(bot: Bot, event: NoticeEvent, matcher: Matcher) ->
         while len(_seen) > 1000:
             _seen.popitem(last=False)
         await onebot.ack(bot, event)
+    try:
+        user_id = onebot.field(event, "user_id")
+        await client().me(player, str(user_id) if user_id else None)
+    except ApiError:
+        return
     await send_reply(matcher, event, show_detail(player, click=True, prefix=onebot.command_prefix()), player)

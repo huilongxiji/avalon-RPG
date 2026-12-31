@@ -6,9 +6,10 @@ from fastapi import APIRouter, Depends, Query, Request
 from avalon_contracts.api.stats import StatsFilter, StatsKind
 from avalon_contracts.common import ApiResponse
 
-from .auth import container, current_user
+from . import tags
+from .auth import admin_user, container
 
-router = APIRouter(prefix='/api/v1/stats', tags=['统计流水'], dependencies=[Depends(current_user)])
+router = APIRouter(prefix='/api/v1/stats', tags=[tags.DATA], dependencies=[Depends(admin_user)])
 
 
 @router.get('/{kind}', response_model=ApiResponse[dict])

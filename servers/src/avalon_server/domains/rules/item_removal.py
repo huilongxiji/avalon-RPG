@@ -94,10 +94,9 @@ class ItemRemovalRepository:
     async def purge_removed_items(
         self, before: RuleData | None, after: RuleData, *, version_id: int, actor: str
     ) -> dict[str, int]:
-        """调用方持有 core.rules_tx；只清理这次发布从当前生效版本移除的装备。
+        """调用方持有规则事务，只清理本次修改从当前规则移除的装备。
 
         强化、淬炼属于装备，穿戴定义消失时一并归零；背包扩容权益与历史统计保留。
-        回滚规则不会重新发放已经移除的玩家装备。
         """
         remaining = {item.id for item in after.items}
         removed = [item for item in before.items if item.id not in remaining] if before else []

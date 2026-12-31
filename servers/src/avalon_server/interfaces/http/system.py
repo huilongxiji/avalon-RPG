@@ -7,17 +7,18 @@ from fastapi import APIRouter, Depends, Request
 from avalon_contracts.api.system import ServiceState
 from avalon_contracts.common import ApiResponse
 
-from .auth import container, current_user, health_access
+from . import tags
+from .auth import admin_user, container, principal
 
-router = APIRouter(prefix='/api/v1/system', tags=['系统'])
+router = APIRouter(prefix='/api/v1/system', tags=[tags.HEALTH])
 
 
-@router.get('/health', dependencies=[Depends(health_access)])
+@router.get('/health', dependencies=[Depends(principal)])
 async def health(request: Request):
     return ApiResponse.success(await container(request).health())
 
 
-@router.get('/services', response_model=ApiResponse[list[ServiceState]], dependencies=[Depends(current_user)])
+@router.get('/services', response_model=ApiResponse[list[ServiceState]], dependencies=[Depends(admin_user)])
 async def services(request: Request):
     state = await container(request).health()
     ok = state['ok']

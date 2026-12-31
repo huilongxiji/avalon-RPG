@@ -65,7 +65,7 @@ def session(event: Event) -> str:
 
 
 def player_id(event: Event) -> str:
-    """玩家在后端的身份：openid（有扩展时）或 QQ 号，按 ONEBOT_PLAYER_ID 决定。"""
+    """按 ONEBOT_PLAYER_ID 选择显示标识。后端发言者由 api_player_id 单独提取。"""
     mode = config().onebot_player_id
     openid = field(event, "user_openid") or field(event, "group_member_openid")
     if openid and mode != "user_id":

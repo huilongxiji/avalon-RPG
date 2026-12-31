@@ -37,7 +37,7 @@ async function submit() {
       </div>
       <p class="eyebrow">AVALON ADMIN</p>
       <h1>登录阿瓦隆管理后台</h1>
-      <p class="intro">管理装备、套装、副本、怪物与世界 BOSS 规则数据。</p>
+      <p class="intro">仅限管理员访问。登录后可管理规则、商城与账号。</p>
       <div class="endpoint-bar" @click="settingsOpen = true">
         <span class="endpoint-label">目标后端：</span>
         <b class="endpoint-val">{{ auth.apiLabel }}</b>
@@ -46,16 +46,16 @@ async function submit() {
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon role="alert" />
       <el-form label-position="top" @submit.prevent="submit">
         <el-form-item label="管理员账号">
-          <el-input v-model="username" name="username" autocomplete="username" :maxlength="64" autofocus placeholder="输入目标后端的网站账号" :disabled="busy" />
+          <el-input v-model="username" name="username" autocomplete="username" :maxlength="64" autofocus placeholder="输入目标后端的管理员账号" :disabled="busy" />
         </el-form-item>
         <el-form-item label="密码">
           <el-input v-model="password" name="password" type="password" autocomplete="current-password" show-password :maxlength="128" placeholder="输入密码" :disabled="busy" />
         </el-form-item>
         <el-button class="login-button" type="primary" native-type="submit" :loading="busy">登录</el-button>
       </el-form>
-      <p class="help">首次在远程服务器部署后端后，可在服务器执行 <code>uv run app.py create-admin 用户名</code> 创建超级管理员。</p>
+      <p class="help">首次部署后，可在服务器执行 <code>uv run app.py create-admin 用户名</code> 创建管理员。</p>
     </section>
-    <BackendSettingsDialog v-model="settingsOpen" @changed="error = ''" />
+    <BackendSettingsDialog v-model="settingsOpen" @changed="error = ''; password = ''" />
   </main>
 </template>
 

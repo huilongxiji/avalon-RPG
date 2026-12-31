@@ -5,7 +5,7 @@ import SettingsPanel from './SettingsPanel.vue'
 import type { FieldSpec } from './settingFields'
 
 const rules = useRulesStore()
-const activeTab = ref<'boss' | 'combat'>('boss')
+const activeTab = ref<'boss' | 'combat' | 'shop'>('boss')
 
 const BOSS = '世界 BOSS 战斗面板'
 const BOSS_RULES = '挑战与奖励结算'
@@ -28,7 +28,8 @@ const bossFields: FieldSpec[] = [
 const COMBAT = '战斗全局参数'
 const GROWTH = '成长与强化淬炼'
 const PITY = '副本保底与礼盒跨界解锁'
-const SHOP = '世界币商城与爬塔'
+const SHOP = '系统商品'
+const TOWER = '爬塔次数与掉落'
 const combatFields: FieldSpec[] = [
   { id: 'max_rounds', label: '默认战斗回合上限', group: COMBAT, setting: 'max_rounds', min: 1, max: 100000, precision: 0 },
   { id: 'draw_idle_rounds', label: '无伤害判平局回合数', group: COMBAT, setting: 'draw_idle_rounds', min: 1, max: 100000, precision: 0 },
@@ -47,15 +48,17 @@ const combatFields: FieldSpec[] = [
   { id: 'pity_gain_hidden', label: '击败隐秘怪基础增加保底值', group: PITY, setting: 'pity_gain', path: 'hidden', min: 0, max: 100000, precision: 0 },
   { id: 'dungeon_unlock_mult', label: '礼盒与跨界解锁等级·副本号系数', group: PITY, setting: 'dungeon_unlock_mult', min: 0, max: 1000, precision: 0 },
   { id: 'dungeon_unlock_base', label: '礼盒与跨界解锁等级·基础偏移', group: PITY, setting: 'dungeon_unlock_base', min: 0, max: 10000, precision: 0 },
-  { id: 'shop_exp_price', label: '副本经验加成：每次价格（世界币）', group: SHOP, setting: 'world_shop_exp', path: 'price', min: 1, max: 1e9, precision: 0, fallback: 50 },
+]
+const shopFields: FieldSpec[] = [
+  { id: 'shop_exp_price', label: '副本经验加成默认单价（世界币）', group: SHOP, setting: 'world_shop_exp', path: 'price', min: 1, max: 1e9, precision: 0, fallback: 50 },
   { id: 'shop_exp_pct', label: '副本经验加成：每次加成（%）', group: SHOP, setting: 'world_shop_exp', path: 'pct', min: 0, max: 1000, precision: 0, fallback: 2 },
   { id: 'shop_exp_levels', label: '副本经验加成：每多少级可多买 1 次', group: SHOP, setting: 'world_shop_exp', path: 'levels', min: 1, max: 1000, precision: 0, fallback: 5 },
-  { id: 'world_shop_price', label: '礼盒单价（世界币）', group: SHOP, setting: 'world_shop_price', min: 0, max: 1e9, precision: 0 },
-  { id: 'tower_free_runs', label: '每日免费爬塔次数（用完后花体力继续，不限次数）', group: SHOP, setting: 'tower_free_runs', min: 0, max: 1000, precision: 0 },
-  { id: 'tower_extra_stamina', label: '付费爬塔每次消耗体力', group: SHOP, setting: 'tower_extra_stamina', min: 0, max: 100000, precision: 0 },
-  { id: 'drop_keep_normal', label: '爬塔掉率保留：普通怪（%）', group: SHOP, setting: 'drop_keep', path: 'normal', min: 0, max: 100, precision: 0, fallback: 50 },
-  { id: 'drop_keep_elite', label: '爬塔掉率保留：精英怪（%）', group: SHOP, setting: 'drop_keep', path: 'elite', min: 0, max: 100, precision: 0, fallback: 50 },
-  { id: 'drop_keep_boss', label: '爬塔掉率保留：首领（%）', group: SHOP, setting: 'drop_keep', path: 'boss', min: 0, max: 100, precision: 0, fallback: 50 },
+  { id: 'world_shop_price', label: '世界币礼盒默认单价', group: SHOP, setting: 'world_shop_price', min: 0, max: 1e9, precision: 0 },
+  { id: 'tower_free_runs', label: '每日免费爬塔次数（用完后花体力继续，不限次数）', group: TOWER, setting: 'tower_free_runs', min: 0, max: 1000, precision: 0 },
+  { id: 'tower_extra_stamina', label: '付费爬塔每次消耗体力', group: TOWER, setting: 'tower_extra_stamina', min: 0, max: 100000, precision: 0 },
+  { id: 'drop_keep_normal', label: '爬塔掉率保留：普通怪（%）', group: TOWER, setting: 'drop_keep', path: 'normal', min: 0, max: 100, precision: 0, fallback: 50 },
+  { id: 'drop_keep_elite', label: '爬塔掉率保留：精英怪（%）', group: TOWER, setting: 'drop_keep', path: 'elite', min: 0, max: 100, precision: 0, fallback: 50 },
+  { id: 'drop_keep_boss', label: '爬塔掉率保留：首领（%）', group: TOWER, setting: 'drop_keep', path: 'boss', min: 0, max: 100, precision: 0, fallback: 50 },
 ]
 
 onMounted(() => rules.refresh())
@@ -70,18 +73,23 @@ onMounted(() => rules.refresh())
     <el-tabs v-model="activeTab">
       <el-tab-pane label="世界 BOSS 设定" name="boss" />
       <el-tab-pane label="战斗与养成设定" name="combat" />
+      <el-tab-pane label="商城与爬塔设定" name="shop" />
     </el-tabs>
     <SettingsPanel v-if="activeTab === 'boss'" :fields="bossFields" :groups="[BOSS, BOSS_RULES]">
       <p>
         世界 BOSS 全服共用一条血：每天第一次挑战时，生命 = 今天以前每天排行榜前 N 名（N 为排行榜奖励名额数）累计伤害之和的最大值 × 生命倍率，且不低于“初始生命”（默认 120 万）。当天还没人打掉过血时，改了生命设定会立即生效。
-        打出最后一击的玩家算击杀，获得当前等级升级所需经验的对应百分比；被击杀后当天不再刷新，次日重生。超管挑战不扣血量。
+        打出最后一击的玩家算击杀，获得当前等级升级所需经验的对应百分比。被击杀后当天不再刷新，次日重生。管理员挑战不扣血量。
       </p>
       <p>
         防御与法抗固定为 0、必定先手且免疫标记为“世界 BOSS 免疫”的负面层数。攻击按公式 <code>world_boss_atk</code> 成长：每过一个成长间隔增加一次基础攻击，同时对手的治疗量（含吸血）降低一次，累计生效（间隔 10 回合时，第 1～10 回合为基础值，第 11 回合起攻击 200%、治疗 -2%，第 21 回合起攻击 300%、治疗 -4%……）。
       </p>
     </SettingsPanel>
-    <SettingsPanel v-else :fields="combatFields" :groups="[COMBAT, GROWTH, PITY]">
+    <SettingsPanel v-else-if="activeTab === 'combat'" :fields="combatFields" :groups="[COMBAT, GROWTH, PITY]">
       强化单级倍率与成功率可在「公式与机制库 → 伤害与系统公式」中直接调整（<code>enhance_stat_mult</code>、<code>enhance_success</code>）。
+    </SettingsPanel>
+    <SettingsPanel v-else :fields="shopFields" :groups="[SHOP, TOWER]">
+      默认单价仅影响跟随规则定价的内置商品。单独定价、库存和上下架请到
+      <router-link to="/shop">商城管理</router-link> 调整。
     </SettingsPanel>
   </div>
 </template>

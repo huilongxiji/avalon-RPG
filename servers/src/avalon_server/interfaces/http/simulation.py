@@ -10,12 +10,13 @@ from avalon_contracts.api.sim import (
     SimStatsRequest,
 )
 from avalon_contracts.common import ApiResponse
-from avalon_server.domains.identity.repository import ServiceIdentity
+from avalon_server.domains.identity.repository import Principal
 
-from .auth import container, require_scope
+from . import tags
+from .auth import container, principal
 
-router = APIRouter(prefix='/api/v1/sim', tags=['模拟'], dependencies=[Depends(require_scope('sim'))])
-Caller = Annotated[ServiceIdentity, Depends(require_scope('sim'))]
+router = APIRouter(prefix='/api/v1/sim', tags=[tags.COMPUTE], dependencies=[Depends(principal)])
+Caller = Annotated[Principal, Depends(principal)]
 
 
 @router.get('/catalog')
@@ -35,42 +36,42 @@ async def stats(body: SimStatsRequest, request: Request):
 
 @router.post('/battle')
 async def battle(body: SimBattleRequest, request: Request, caller: Caller):
-    return ApiResponse.success(await container(request).simulation.battle(body, str(caller.id)))
+    return ApiResponse.success(await container(request).simulation.battle(body, caller.owner))
 
 
 @router.post('/jobs')
 async def create_job(body: SimJobRequest, request: Request, caller: Caller):
-    return ApiResponse.success(await container(request).simulation.submit(body, str(caller.id)))
+    return ApiResponse.success(await container(request).simulation.submit(body, caller.owner))
 
 
 @router.get('/jobs')
 async def list_jobs(request: Request, caller: Caller, limit: int = Query(default=50, ge=1, le=200)):
-    return ApiResponse.success(container(request).simulation.list(str(caller.id), limit))
+    return ApiResponse.success(container(request).simulation.list(caller.owner, limit))
 
 
 @router.get('/jobs/{job_id}')
 async def get_job(job_id: int, request: Request, caller: Caller):
-    return ApiResponse.success(container(request).simulation.get(job_id, str(caller.id)))
+    return ApiResponse.success(container(request).simulation.get(job_id, caller.owner))
 
 
 @router.delete('/jobs/{job_id}')
 async def cancel_job(job_id: int, request: Request, caller: Caller):
-    return ApiResponse.success(container(request).simulation.cancel(job_id, str(caller.id)))
+    return ApiResponse.success(container(request).simulation.cancel(job_id, caller.owner))
 
 
 @router.get('/jobs/{job_id}/report')
 async def report(job_id: int, request: Request, caller: Caller):
-    return ApiResponse.success(container(request).simulation.report(job_id, str(caller.id)))
+    return ApiResponse.success(container(request).simulation.report(job_id, caller.owner))
 
 
 @router.get('/jobs/{job_id}/samples')
 async def samples(job_id: int, request: Request, caller: Caller):
-    return ApiResponse.success(container(request).simulation.report(job_id, str(caller.id))['samples'])
+    return ApiResponse.success(container(request).simulation.report(job_id, caller.owner)['samples'])
 
 
 @router.post('/compare')
 async def compare(body: SimCompareRequest, request: Request, caller: Caller):
-    return ApiResponse.success(container(request).simulation.compare(body, str(caller.id)))
+    return ApiResponse.success(container(request).simulation.compare(body, caller.owner))
 
 
 @router.get('/presets')

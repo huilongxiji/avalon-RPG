@@ -253,11 +253,19 @@ def boss_card(data: dict) -> str:
     return '\n'.join([*lines, '', *boss_rewards(rules)])
 
 
+def stock_label(row: dict) -> str:
+    stock = row.get('stock')
+    if stock is None:
+        return ''
+    return '（售罄）' if stock == 0 else f'（库存 {stock}）'
+
+
 def world_row(row: dict) -> str:
+    price = '免费' if row["price"] == 0 else f'{row["price"]}世界币'
     if row.get('kind') == 'exp':
-        return (f'{row["id"]}. 永久副本经验 +{row["pct"]}% {row["price"]}世界币'
+        return (f'{row["id"]}. 永久副本经验 +{row["pct"]}% {price}{stock_label(row)}'
                 f'（已买 {row["bought"]}/{row["limit"]} 次，现有 +{row["exp_pct"]}%，每 {row["levels"]} 级可多买 1 次）')
-    return f'{row["id"]}. {row["name"]} {row["price"]}世界币'
+    return f'{row["id"]}. {row["name"]} {price}{stock_label(row)}'
 
 
 # ---------------------------------------------------------------- 成功结果
@@ -406,24 +414,32 @@ def render(key: str, data, ctx: Ctx) -> Reply:
         if ctx.query.get('kind') == 'world':
             rows = data['world']
             lines = ['### 商城 世界币', '', f'- 世界币余额 **{data.get("world_coins", 0)}**', '',
-                     *[world_row(r) for r in rows], '',
-                     f'> 用法: 商城 世界币 <{"|".join(str(r["id"]) for r in rows)}> [数量]']
+                     *[world_row(r) for r in rows]]
+            available = [str(r['id']) for r in rows if r.get('stock') != 0
+                         and (r.get('kind') != 'exp' or r['bought'] < r['limit'])]
+            selection = '|'.join(available) if len(available) <= 10 else '商品编号'
+            usage = f'商城 世界币 <{selection}> [数量]' if available else ''
         else:
+            rows = data['boxes']
             lines = ['### 商城 土罐', '']
-            for r in data['boxes']:
-                price = '未标价' if r['price'] <= 0 else f'**{r["price"]}**'
-                lines.append(f'- 副本{r["id"]} {r.get("dungeon", "")}：{r["name"]} {price}（需 {r["level"]} 级）')
-            if len(lines) == 2:
-                lines.append('- 还没有可购买的随机礼盒')
+            for r in rows:
+                price = '免费' if r['price'] == 0 else f'**{r["price"]}**代币'
+                lines.append(f'- 副本{r["id"]} {r.get("dungeon", "")}：{r["name"]} {price}{stock_label(r)}（需 {r["level"]} 级）')
+            in_stock = any(r.get('stock') != 0 and r['price'] >= 0 for r in rows)
+            usage = '商城 土罐 <副本编号> [数量]' if in_stock else ''
+        if not rows:
+            lines.append('- 暂无在售商品')
+        elif usage:
+            lines.extend(['', f'> 用法: {prefix}{usage}'])
         return card('\n'.join(lines), header=False)
     if key == 'shop_buy':
-        qty = body.get('quantity', 1)
+        qty = data.get('purchased_quantity') or body.get('quantity', 1)
         world = body.get('kind') == 'world'
         if data.get('kind') == 'exp':
             return text(f'购买成功，永久副本经验加成×{qty}，现在共 +{data["exp_pct"]}%（已买 {data["bought"]}/{data["limit"]} 次），'
                         f'花费{data["cost"]}世界币，剩余{data["world_coins"]}')
         return text(f'购买成功，获得{data["name"]}×{qty}，仓库现有{data["quantity"]}个，'
-                    f'花费{data["cost"]}{"世界币" if world else ""}，剩余{data["world_coins" if world else "coins"]}')
+                    f'花费{data["cost"]}{"世界币" if world else "代币"}，剩余{data["world_coins" if world else "coins"]}')
     if key == 'redeem':
         return code('兑换成功', [f'{data["name"]} x{data["detail"]}', f'仓库现有 {data["quantity"]}'])
     if key == 'dungeon_guide':
@@ -458,13 +474,19 @@ def render(key: str, data, ctx: Ctx) -> Reply:
     if key == 'market':
         rows, rules = (data, {}) if isinstance(data, list) else (data['items'], data['rules'])
         hint = str(BlueLink.fill(prefix + '详情 ', label='点击这里')) + '填写序号来查看指定商品的详情'
-        fee = f'- 上架收 **{rules["fee_percent"]}%** 手续费 · 每周最多上架 **{rules["list_limit"]}** 次\n\n' if rules else ''
-        listing = [f'{r["id"]}：{item_name(r["name"], r["enhance"])} x{r["quantity"]} 单价 {r["unit_price"]}' for r in rows]
+        fee = f'- 玩家上架收 **{rules["fee_percent"]}%** 手续费 · 每周最多上架 **{rules["list_limit"]}** 次\n\n' if rules else ''
+        listing = []
+        for r in rows:
+            seller = '系统' if r.get('source') == 'system' else '玩家'
+            price = '免费' if r['unit_price'] == 0 else f'单价 {r["unit_price"]}'
+            listing.append(f'{r["id"]}：[{seller}] {item_name(r["name"], r["enhance"])} x{r["quantity"]} {price}')
         return card(code_card('市场', listing or ['市场是空的'], before=fee + '> ' + hint),
                     (Button('上架', prefix + '上架 '), Button('下架', prefix + '下架 ')), (Button('购买', prefix + '购买 '),))
     if key == 'market_detail':
-        lines = [f'编号 **{data["id"]}**', f'**{item_name(data["name"], data["enhance"])}** x**{data["quantity"]}**',
-                 f'单价 **{data["unit_price"]}**']
+        seller = '系统' if data.get('source') == 'system' else '玩家'
+        lines = [f'编号 **{data["id"]}**', f'卖家 **{seller}**',
+                 f'**{item_name(data["name"], data["enhance"])}** x**{data["quantity"]}**',
+                 '免费' if data["unit_price"] == 0 else f'单价 **{data["unit_price"]}**']
         if data.get('equipment') and data['equipment']['item']['slot'] in SLOT_LABELS:
             lines.extend(_market_equipment(data['equipment']))
         return facts('商品详情', lines)
@@ -473,7 +495,8 @@ def render(key: str, data, ctx: Ctx) -> Reply:
                                   f'单价 **{data["unit_price"]}**', f'上架手续费 **{data["fee"]}**，剩余代币 **{data["coins"]}**',
                                   f'本周上架 **{data.get("week_used", 0)}/{data.get("list_limit", 0)}**'])
     if key == 'buy':
-        lines = [f'**{data["name"]}** x**{data["quantity"]}**', f'支付 **{data["paid"]}**', f'卖家到账 **{data["seller_gain"]}**']
+        lines = [f'**{data["name"]}** x**{data["quantity"]}**', '免费' if data["paid"] == 0 else f'支付 **{data["paid"]}**']
+        lines.append('卖家 **系统**' if data.get('source') == 'system' else f'卖家到账 **{data["seller_gain"]}**')
         if data.get('fee'):
             lines.append(f'售价超限加收手续费 **{data["fee"]}**')
         return facts('购买成功', lines)
@@ -730,8 +753,10 @@ def error(key: str, code_: str, message: str, detail: dict, ctx: Ctx) -> Reply:
         return text(table.get(code_) or common.get(code_) or '合成失败')
     elif key == 'shop_buy':
         qty = body.get('quantity', 1)
+        if code_ == 'conflict' and 'stock' in d:
+            return text(f'{name}已售罄' if not d['stock'] else f'{name}库存不足，当前剩余 {d["stock"]} 个')
         if body.get('kind') == 'world':
-            table = {'bad_index': '没有这个商品', 'unknown': '商品还没准备好，请稍后再试',
+            table = {'bad_index': '商品不存在或已下架，请重新查看商城', 'unknown': '商品还没准备好，请稍后再试',
                      'limit': f'购买次数已达上限：{d.get("level", 0)} 级最多买 {d.get("limit", 0)} 次，已买 {d.get("bought", 0)} 次'
                               f'（每 {d.get("levels", 5)} 级可多买 1 次）',
                      'no_world_coins': f'世界币不足，购买{name}×{qty}需要 {d.get("cost", 0)}，当前 {d.get("world_coins", 0)}',

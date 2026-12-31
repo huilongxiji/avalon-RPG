@@ -9,9 +9,10 @@ from avalon_contracts.common import ApiResponse
 from avalon_contracts.errors import GameError
 from avalon_server.domains.players.policies import FEATURE_LABEL
 
+from . import tags
 from .auth import admin_actor, container
 
-router = APIRouter(prefix="/api/v1/sponsor/gems", tags=["定制宝石"])
+router = APIRouter(prefix="/api/v1/sponsor/gems", tags=[tags.ADMIN])
 Admin = Annotated[str, Depends(admin_actor)]
 GemName = Annotated[str, Path(min_length=1, max_length=128)]
 Feature = Literal["pity", "stamina", "boss", "drop_pct", "coin_pct", "exp_pct", "bless", "chain", "explore"]
@@ -56,13 +57,11 @@ async def update_gem(name: GemName, body: GemWrite, request: Request, actor: Adm
 
 @router.post("/{name}/grant")
 async def grant_gem(name: GemName, body: GemGrant, request: Request, actor: Admin):
-    """target 可以填玩家 openid 或登记过的 QQ 号。"""
+    """target 只接受目标玩家的 openid，昵称和自行填写的资料不参与查找。"""
     players = container(request).game_services.players
     openid = body.target
     if not await players.user_exists(openid):
-        openid = await players.openid_by_user_id(body.target) or ""
-    if not openid:
-        raise GameError("no_user", "找不到这个玩家（填 openid 或登记过的 QQ 号）")
+        raise GameError("no_user", "找不到这个玩家，请核对 openid")
     return ApiResponse.success(await _sponsor(request).grant_gem(name, openid))
 
 

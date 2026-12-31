@@ -106,9 +106,7 @@ def _effects_of(rules: RuleSet, item: ItemDef) -> list[str]:
     return ids
 
 
-def item_card(
-    rules: RuleSet, item: ItemDef, *, changed: bool = False, added: bool = False, problems: int = 0
-) -> ItemCard:
+def item_card(rules: RuleSet, item: ItemDef, *, problems: int = 0) -> ItemCard:
     stats = {k: v for k, v in item.stats.items() if v}
     main = [_stat_value(rules, k, stats[k]) for k in MAIN_STATS if k in stats]
     extra = [_stat_value(rules, k, v) for k, v in stats.items() if k not in MAIN_STATS]
@@ -132,8 +130,6 @@ def item_card(
             SetRef(name=n, role="main" if i == 0 else "secondary") for i, n in enumerate(item.sets)
         ],
         effect_brief=brief,
-        changed=changed,
-        added=added,
         problems=problems,
     )
 
@@ -157,24 +153,14 @@ def _set_summary(rules: RuleSet, name: str, count: int) -> SetSummary:
 def item_groups(
     rules: RuleSet,
     *,
-    changed: set[int] | None = None,
-    added: set[int] | None = None,
     problems: dict[int, int] | None = None,
 ) -> ItemListResponse:
     """按主套装分组；副套装只在卡片上显示标签，不重复出现在两个分组里。没有套装的放在最后一组。"""
-    changed = changed or set()
-    added = added or set()
     problems = problems or {}
     by_set: dict[str, list[ItemCard]] = {name: [] for name in rules.sets}
     loose: list[ItemCard] = []
     for item in sorted(rules.items.values(), key=lambda i: i.id):
-        card = item_card(
-            rules,
-            item,
-            changed=item.id in changed,
-            added=item.id in added,
-            problems=problems.get(item.id, 0),
-        )
+        card = item_card(rules, item, problems=problems.get(item.id, 0))
         main = item.sets[0] if item.sets else None
         (by_set[main] if main in by_set else loose).append(card)
     groups = [

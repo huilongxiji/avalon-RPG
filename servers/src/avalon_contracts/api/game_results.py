@@ -6,6 +6,10 @@ ok 为 False 时 error 是错误码（见 avalon_contracts.errors），例如 no
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal
+
+MarketSource = Literal["player", "system"]
 
 
 @dataclass(frozen=True)
@@ -112,11 +116,16 @@ class RemoveItemResult:
 @dataclass(frozen=True)
 class MarketListingView:
     id: int
-    seller_openid: str
+    source: MarketSource
+    seller_openid: str | None
+    item_id: int
     name: str
     quantity: int
     unit_price: int
+    created_at: datetime
+    enabled: bool
     enhance: int = 0
+    temper: int = 0
 
 
 @dataclass(frozen=True)
@@ -173,13 +182,17 @@ class MarketOpResult:
     ok: bool
     error: str | None = None
     listing_id: int = 0
+    order_id: int | None = None
     name: str = ""
     quantity: int = 0
     unit_price: int = 0
     paid: int = 0
     fee: int = 0
     seller_gain: int = 0
-    seller_openid: str = ""
+    seller_openid: str | None = None
+    source: MarketSource = "player"
+    item_id: int | None = None
+    temper: int = 0
     current: int = 0
     enhance: int = 0
     coins: int = 0

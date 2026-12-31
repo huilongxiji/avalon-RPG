@@ -2,7 +2,9 @@
 import { ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { changePassword, resetPassword, type WebUser } from '@/api/accounts'
+import { useAuthStore } from '@/stores/auth'
 
+const auth = useAuthStore()
 const open = defineModel<boolean>({ required: true })
 const props = defineProps<{ target?: WebUser | null }>()
 const emit = defineEmits<{ saved: [] }>()
@@ -29,6 +31,7 @@ async function save() {
       open.value = false
     } else {
       await changePassword(current.value, password.value)
+      auth.clear()
       ElMessage.success('密码已修改，请重新登录')
       window.location.replace('/login')
     }
@@ -40,7 +43,7 @@ async function save() {
 <template>
   <el-dialog v-model="open" :title="target ? `重置密码 · ${target.username}` : '修改我的密码'" width="min(460px, 94vw)" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" destroy-on-close>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon role="alert" />
-    <p class="note">保存后，该账号在所有设备上的登录都会失效。</p>
+    <p class="note">保存后，该账号在所有设备上的管理网站会话都将失效，需要重新登录。</p>
     <el-form label-position="top" @submit.prevent="save">
       <el-form-item v-if="!target" label="当前密码">
         <el-input v-model="current" type="password" show-password autocomplete="current-password" :maxlength="128" :disabled="busy" />

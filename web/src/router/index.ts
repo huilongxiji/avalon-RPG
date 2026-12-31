@@ -54,6 +54,11 @@ const router = createRouter({
         },
         { path: 'recipes', redirect: { path: '/props', query: { tab: 'recipes' } } },
         { path: 'prop-recipes', redirect: { path: '/props', query: { tab: 'prop_recipes' } } },
+        {
+          path: 'shop',
+          component: () => import('@/views/shop/ShopView.vue'),
+          meta: { title: '商城管理' },
+        },
 
         // 赞助权益
         {
@@ -76,7 +81,7 @@ const router = createRouter({
         {
           path: 'users',
           component: () => import('@/views/users/UsersView.vue'),
-          meta: { title: '网站账号管理', superOnly: true },
+          meta: { title: '账号管理' },
         },
       ],
     },
@@ -87,9 +92,8 @@ const router = createRouter({
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
   await auth.restore()
-  if (!to.meta.public && !auth.user) return { path: '/login', query: { redirect: to.fullPath } }
-  if (to.meta.public && auth.user) return '/dashboard'
-  if (to.meta.superOnly && !auth.canManageUsers) return '/dashboard'
+  if (!to.meta.public && !auth.isAdmin) return { path: '/login', query: { redirect: to.fullPath } }
+  if (to.meta.public && auth.isAdmin) return '/dashboard'
 })
 router.afterEach((to) => {
   document.title = `${to.meta.title ?? '规则工作台'} · 阿瓦隆`

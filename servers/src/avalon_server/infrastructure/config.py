@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import os
-import secrets
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from ipaddress import ip_address
 from pathlib import Path
 
 from avalon_contracts.envfile import load_env
@@ -27,8 +27,7 @@ class Settings:
     data_dir: Path
     host: str = "127.0.0.1"
     port: int = 7900
-    service_tokens: dict[str, str] = field(default_factory=dict)
-    web_cookie_secure: bool = False
+    identity_sources: tuple[str, ...] = ("127.0.0.1", "::1")
     sim_workers: int = 2
     server_dir: Path | None = None
     cors_origins: tuple[str, ...] = ()
@@ -60,11 +59,8 @@ class Settings:
         )
         resolved_root = (root or srv.parent).resolve()
         load_env(srv / ".env")
-        tokens = {}
-        for name in ("bot", "sim"):
-            value = os.environ.get(f"AVALON_{name.upper()}_TOKEN", "").strip()
-            if value and not value.startswith("请改成"):
-                tokens[name] = value
+        sources = os.environ.get("AVALON_IDENTITY_SOURCES", "127.0.0.1,::1")
+        identity_sources = tuple(str(ip_address(ip.strip())) for ip in sources.split(",") if ip.strip())
         data_dir = Path(os.environ.get("AVALON_DATA_DIR") or resolved_root / "data").resolve()
         port = int(os.environ.get("AVALON_API_PORT") or 7900)
         if not 1 <= port <= 65535:
@@ -75,8 +71,7 @@ class Settings:
             data_dir,
             os.environ.get("AVALON_API_HOST") or "127.0.0.1",
             port,
-            tokens,
-            os.environ.get("AVALON_WEB_COOKIE_SECURE", "").lower() in {"1", "true", "yes"},
+            identity_sources=identity_sources,
             server_dir=srv,
             cors_origins=cors_origins,
         )
@@ -90,29 +85,10 @@ class EnvironmentFile:
         self.example = server_dir / ".env.example"
 
     def prepare(self) -> None:
-        lines = (
-            (self.path if self.path.exists() else self.example)
-            .read_text(encoding="utf-8")
-            .splitlines()
-        )
-        names = {f"AVALON_{name}_TOKEN" for name in ("BOT", "SIM")}
-        seen = set()
-        result = []
-        for line in lines:
-            key, _, value = line.partition("=")
-            key = key.strip()
-            if key == "AVALON_INTERNAL_TOKEN":
-                continue
-            if key in names:
-                seen.add(key)
-                value = value.split(" #", 1)[0].strip().strip("\"'")
-                if not value or value.startswith("请改成"):
-                    line = f"{key}={secrets.token_urlsafe(32)}"
-            result.append(line)
-        result.extend(f"{key}={secrets.token_urlsafe(32)}" for key in sorted(names - seen))
-        text = "\n".join(result) + "\n"
-        if not self.path.exists() or self.path.read_text(encoding="utf-8") != text:
-            temporary = self.path.with_suffix(".env.tmp")
-            temporary.write_text(text, encoding="utf-8")
-            temporary.chmod(0o600)
-            temporary.replace(self.path)
+        # Never modify an existing operator configuration.
+        if self.path.exists():
+            return
+        temporary = self.path.with_suffix(".env.tmp")
+        temporary.write_text(self.example.read_text(encoding="utf-8"), encoding="utf-8")
+        temporary.chmod(0o600)
+        temporary.replace(self.path)

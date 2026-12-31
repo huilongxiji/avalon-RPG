@@ -1,6 +1,6 @@
 """阿瓦隆后端 API 的内置 SDK。机器人插件只通过它访问后端；本包不依赖 NoneBot。
 
-    client = AvalonClient("http://127.0.0.1:7900", token)
+    client = AvalonClient("http://127.0.0.1:7900")
     me = client.player(openid, request_id=rid)
     data = await me.role.checkin()
 

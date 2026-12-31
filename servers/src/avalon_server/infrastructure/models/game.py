@@ -307,13 +307,14 @@ class WorldBossDay(Model):
 class MarketListing(Model):
     id = fields.IntField(primary_key=True)
     seller = fields.ForeignKeyField(
-        "core.Player", related_name="listings", on_delete=fields.CASCADE
+        "core.Player", related_name="listings", null=True, on_delete=fields.CASCADE
     )
     item_id = fields.IntField()
     quantity = fields.IntField()
     unit_price = fields.BigIntField()
     enhance = fields.IntField(default=0)
     temper = fields.IntField(default=0)
+    enabled = fields.BooleanField(default=True)
     created_at = fields.DatetimeField(auto_now_add=True)
 
     class Meta:
@@ -423,3 +424,41 @@ class RuntimeOverride(Model):
 
     class Meta:
         table = "runtime_overrides"
+
+
+class ShopProduct(Model):
+    """系统道具与礼盒的销售配置，和玩家背包装备挂单分开存储。"""
+
+    id = fields.CharField(max_length=32, primary_key=True)
+    prop_id = fields.IntField(null=True)
+    price = fields.BigIntField(null=True)
+    stock = fields.IntField(null=True)
+    enabled = fields.BooleanField(default=True)
+    deleted = fields.BooleanField(default=False)
+
+    class Meta:
+        table = "shop_products"
+
+
+class ShopOrder(Model):
+    """成功扣款及发货的消费记录。"""
+
+    id = fields.BigIntField(primary_key=True)
+    openid = fields.CharField(max_length=64)
+    product_id = fields.CharField(max_length=32)
+    source = fields.CharField(max_length=8, default="legacy")
+    item_id = fields.IntField(null=True)
+    seller_openid = fields.CharField(max_length=64, null=True)
+    enhance = fields.IntField(default=0)
+    temper = fields.IntField(default=0)
+    fee = fields.BigIntField(default=0)
+    seller_gain = fields.BigIntField(default=0)
+    name = fields.TextField()
+    currency = fields.CharField(max_length=16)
+    unit_price = fields.BigIntField()
+    quantity = fields.IntField()
+    total_price = fields.BigIntField()
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "shop_orders"

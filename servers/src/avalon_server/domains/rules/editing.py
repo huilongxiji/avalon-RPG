@@ -1,4 +1,4 @@
-"""Direct live rule editing and version snapshot management."""
+"""Direct edits to the active rules with validation, audit and runtime refresh."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from avalon_contracts.rules.formula import REQUIRED_FORMULAS, FormulaDef
 from avalon_contracts.rules.item import ItemDef
 from avalon_contracts.rules.prop import RecipeInput
 from avalon_contracts.rules.setting import SettingDef
-from avalon_contracts.rules.version import DiffEntry, RuleVersionInfo, ValidateResult
+from avalon_contracts.rules.version import RuleVersionInfo, ValidateResult
 from avalon_engine.data import RuleData
 from avalon_engine.ruleset import RuleError, RuleSet
 from avalon_server.infrastructure.models.game import (
@@ -28,7 +28,6 @@ from avalon_server.infrastructure.models.game import (
 )
 from avalon_server.infrastructure.models.rules import RuleVersion
 
-from .comparison import diff
 from .item_removal import ItemRemovalRepository, remove_items
 from .validation import compile_rules, self_test
 from .views import effect_called_formulas
@@ -142,7 +141,6 @@ class RuleEditor:
         )
         self.events = events
         self.item_removal = ItemRemovalRepository()
-        self._frozen: dict[int, RuleData] = {}
         self._active_cache: tuple[int, RuleData, RuleSet] | None = None
 
     def notify_change(self, event_type=RULES_ACTIVATED, **data):
@@ -151,22 +149,11 @@ class RuleEditor:
             self.uow.on_commit(lambda: self.events.publish(event))
 
     def forget_cache(self) -> None:
-        self._frozen.clear()
         self._active_cache = None
 
     @atomic_edit
-    async def draft_row(self) -> RuleVersion | None:
-        return None
-
-    @atomic_edit
-    async def frozen_data(self, version_id: int) -> RuleData:
-        if version_id not in self._frozen:
-            self._frozen[version_id] = await self.repository.load_data(version_id)
-        return self._frozen[version_id]
-
-    @atomic_edit
     async def active(self) -> tuple[RuleVersion, RuleData, RuleSet]:
-        """读取当前生效的规则版本与编译快照。"""
+        """读取当前生效的规则数据与编译结果。"""
         active_id = await self.repository.active_version_id()
         if active_id is None:
             raise GameError("not_found", "规则库尚未初始化")
@@ -176,13 +163,7 @@ class RuleEditor:
         if self._active_cache is None or self._active_cache[0] != row.id:
             data = await self.repository.load_data(row.id)
             self._active_cache = (row.id, data, compile_rules(data, row.id))
-            self._frozen[row.id] = data
         return (row, self._active_cache[1], self._active_cache[2])
-
-    @atomic_edit
-    async def draft(self) -> tuple[RuleVersion, RuleData, RuleSet]:
-        """兼容旧调用路径：无草稿模式下直接映射到当前生效版本。"""
-        return await self.active()
 
     @atomic_edit
     async def commit_live(
@@ -220,37 +201,10 @@ class RuleEditor:
                 before=before,
                 after=after,
             )
-        self._frozen[row.id] = data
         self._active_cache = (row.id, data, rules)
         await self.runtime.reload()
         self.notify_change(RULES_ACTIVATED, version_id=row.id)
         return rules
-
-    # 兼容旧接口名
-    commit_draft = commit_live
-
-    @atomic_edit
-    async def create_snapshot(self, *, actor: str, note: str = "") -> RuleVersionInfo:
-        """手动归档当前规则为历史备份快照，后续所有独立修改将在新版本上继续进行。"""
-        (current_row, data, _) = await self.active()
-        version_id = await self.repository.save_version(
-            data,
-            actor=actor,
-            note=note or "手动备份快照",
-            activate=True,
-            parent_id=current_row.id,
-        )
-        self.forget_cache()
-        await self.runtime.reload()
-        self.notify_change(RULES_ACTIVATED, version_id=version_id)
-        return info(await self.repository.version(version_id))
-
-    # 兼容旧 POST /draft 入口：直接创建新版本快照并激活
-    create_draft = create_snapshot
-
-    @atomic_edit
-    async def discard_draft(self, *, actor: str) -> None:
-        return None
 
     @atomic_edit
     async def save_item(self, item_id: int | None, item: ItemDef, *, actor: str) -> ItemDef:
@@ -361,7 +315,7 @@ class RuleEditor:
 
     @atomic_edit
     async def add_sponsor_gem_item(self, name: str, *, actor: str = "定制宝石") -> ItemDef:
-        """原地向当前生效规则写入定制宝石定义，不再每发一颗宝石归档生成新规则版本。"""
+        """向当前生效规则写入定制宝石定义。"""
         gem_def = ItemDef(id=0, name=name.strip(), slot="gem", price=0, sponsor=True)
         return await self.save_item(None, gem_def, actor=actor)
 
@@ -528,16 +482,6 @@ class RuleEditor:
         return row.id
 
     @atomic_edit
-    async def draft_diff(self) -> list[DiffEntry]:
-        (row, data, rules) = await self.active()
-        parent = await self.frozen_data(row.parent_id) if row.parent_id else None
-        return diff(parent, data, rules) if parent else []
-
-    @atomic_edit
-    async def item_marks(self) -> tuple[set[int], set[int]]:
-        return (set(), set())
-
-    @atomic_edit
     async def validate(self) -> ValidateResult:
         from .management import validate as validate_business
 
@@ -551,10 +495,6 @@ class RuleEditor:
             return ValidateResult(ok=False, problems=exc.detail.get("problems", [str(exc)]))
         (problems, battles) = await asyncio.to_thread(self_test, rules)
         return ValidateResult(ok=not problems, problems=problems, battles=battles)
-
-    @atomic_edit
-    async def versions(self) -> list[RuleVersionInfo]:
-        return [info(r) for r in await self.repository.versions()]
 
     @atomic_edit
     async def state(self) -> dict[str, Any]:

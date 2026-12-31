@@ -1,4 +1,4 @@
-"""完整规则管理：引用检查、草稿并发保护、预检和审计；不写玩家数据库。"""
+"""完整规则管理，包含引用检查、并发保护、预检和审计。"""
 
 from __future__ import annotations
 
@@ -35,7 +35,6 @@ from avalon_engine.data import RuleData
 from avalon_engine.ruleset import IMPLEMENTED_ACTIONS, IMPLEMENTED_TRIGGERS
 
 from .action_fields import check_action
-from .comparison import CATEGORY_LABELS
 from .editing import atomic_edit
 from .validation import compile_rules
 
@@ -58,7 +57,21 @@ MODELS: dict[str, type[BaseModel]] = {
     "prop_recipes": RecipeDef,
     "stacks": StackDef,
 }
-LABELS = {**CATEGORY_LABELS, "drops": "掉落"}
+LABELS = {
+    "stats": "属性",
+    "stacks": "层数",
+    "formulas": "公式",
+    "effects": "效果",
+    "sets": "套装",
+    "items": "装备",
+    "monsters": "怪物",
+    "dungeons": "副本",
+    "props": "道具",
+    "recipes": "合成配方",
+    "prop_recipes": "道具配方",
+    "settings": "设定",
+    "drops": "掉落",
+}
 PROP_EFFECTS = {
     "material": "材料",
     "fragment": "碎片",
@@ -508,7 +521,7 @@ class RuleManager:
         categories = [_category(category)]
         if category == "sets" and old is not None and (old.name != value.name):
             categories.append("items")
-        await self.editor.commit_draft(
+        await self.editor.commit_live(
             row,
             data,
             categories,
@@ -538,7 +551,7 @@ class RuleManager:
             data, **{category: [x for x in getattr(data, category) if key_of(category, x) != key]}
         )
         validate(candidate)
-        await self.editor.commit_draft(
+        await self.editor.commit_live(
             row,
             candidate,
             [category],

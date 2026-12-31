@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -71,6 +72,11 @@ class OwnedItem(View):
 
 class MarketDetail(View):
     id: int
+    source: result.MarketSource
+    seller_openid: str | None
+    item_id: int
+    created_at: datetime
+    enabled: bool
     name: str
     quantity: int
     unit_price: int
@@ -284,6 +290,8 @@ class DungeonGuide(BaseModel):
 
 
 class ShopEntry(View):
+    product_id: str
+    stock: int | None
     id: int
     name: str
     price: int
@@ -293,6 +301,19 @@ class Shop(BaseModel):
     boxes: list[ShopEntry]
     world: list[ShopEntry]
     world_coins: int = 0
+
+
+class ShopPurchase(View):
+    order_id: int | None = None
+    product_id: str | None = None
+    purchased_quantity: int | None = None
+    stock: int | None = None
+    ok: bool
+    name: str
+    quantity: int
+    cost: int
+    coins: int | None = None
+    world_coins: int | None = None
 
 
 class RankRow(BaseModel):
@@ -335,15 +356,6 @@ class BossStatus(BaseModel):
 
 class AdminResult(View):
     results: list[dict[str, Any]] | None = None
-
-
-class ShopPurchase(View):
-    ok: bool
-    name: str
-    quantity: int
-    cost: int
-    coins: int | None = None
-    world_coins: int | None = None
 
 
 RESPONSES = {

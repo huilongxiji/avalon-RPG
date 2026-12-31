@@ -65,7 +65,7 @@ function openGrant(gem: SponsorGem) {
 }
 async function grant() {
   if (!granting.value || saving.value) return
-  if (!target.value.trim()) { dialogError.value = '请填写玩家 openid 或 QQ 号'; return }
+  if (!target.value.trim()) { dialogError.value = '请填写玩家 openid'; return }
   saving.value = true
   dialogError.value = ''
   try {
@@ -151,7 +151,7 @@ onMounted(load)
       <el-alert v-if="dialogError" :title="dialogError" type="error" :closable="false" show-icon />
       <el-form label-position="top" @submit.prevent="grant">
         <el-form-item label="玩家">
-          <el-input v-model="target" :disabled="saving" :maxlength="64" placeholder="openid 或登记过的 QQ 号" />
+          <el-input v-model="target" :disabled="saving" :maxlength="64" placeholder="目标玩家的 openid" />
           <span class="muted">放进背包 1 颗。{{ granting?.owner ? '已归属这位玩家，只能补发给他本人。' : '发放后这颗宝石专属这位玩家。' }}</span>
         </el-form-item>
         <div class="actions"><el-button :disabled="saving" @click="grantOpen = false">取消</el-button><el-button type="primary" native-type="submit" :loading="saving">发放</el-button></div>

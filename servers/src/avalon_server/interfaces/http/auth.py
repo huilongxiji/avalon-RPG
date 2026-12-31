@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
-import hmac
+from ipaddress import ip_address
 from typing import Annotated
 from urllib.parse import urlsplit
 
 from fastapi import Depends, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.requests import HTTPConnection
 
 from avalon_contracts.errors import GameError
-from avalon_server.domains.identity.repository import ServiceIdentity, User
-from avalon_server.domains.identity.service import COOKIE_NAME, csrf_token
+from avalon_server.application.context import RequestContext
+from avalon_server.domains.identity.repository import Principal, User
 
-SESSION_HEADER = "x-avalon-session"
+bearer = HTTPBearer(scheme_name="Account", auto_error=False, description="可信发言人编号或管理员登录的 Authorization 响应头")
 
 
 def container(connection: HTTPConnection):
@@ -24,11 +25,16 @@ def client_ip(connection: HTTPConnection) -> str:
     return connection.client.host[:64] if connection.client else ""
 
 
-def session_token(connection: HTTPConnection) -> str:
-    cookie = connection.cookies.get(COOKIE_NAME, "").strip()
-    if cookie:
-        return cookie
-    return connection.headers.get(SESSION_HEADER, "").strip()
+def trusted_event_source(connection: HTTPConnection) -> bool:
+    """Only directly connected, explicitly trusted senders can assert event identities."""
+    if any(k in connection.headers for k in ("origin", "sec-fetch-site", "forwarded", "via",
+                                              "x-forwarded-for", "x-forwarded-host", "x-real-ip")):
+        return False
+    try:
+        peer = str(ip_address(client_ip(connection)))
+    except ValueError:
+        return False
+    return peer in container(connection).settings.identity_sources
 
 
 def _origin_allowed(origin: str, host: str | None, cors_origins: tuple[str, ...]) -> bool:
@@ -54,57 +60,46 @@ def check_origin(connection: HTTPConnection) -> None:
         raise GameError("forbidden", "请求来源不正确，请检查后端 AVALON_CORS_ORIGINS 配置或从同源访问")
 
 
-async def current_user(request: Request) -> User:
-    token = session_token(request)
-    user = await container(request).identity.session(token)
+def authorization(connection: HTTPConnection) -> str:
+    values = connection.headers.getlist("authorization")
+    if len(values) != 1:
+        raise GameError("unauthorized", "需要唯一的 Bearer 凭据")
+    return values[0]
+
+
+async def principal(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+) -> Principal:
+    if credentials is None:
+        raise GameError("unauthorized", "请提供 Bearer 身份")
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
         check_origin(request)
-        supplied = request.headers.get("x-csrf-token", "")
-        if not hmac.compare_digest(supplied.encode(), csrf_token(token).encode()):
-            raise GameError("forbidden", "页面校验已失效，请刷新后重试")
+    return await container(request).identity.authenticate(
+        authorization(request), trusted=trusted_event_source(request)
+    )
+
+
+async def current_user(caller: Annotated[Principal, Depends(principal)]) -> User:
+    return caller.user
+
+
+async def admin_user(user: Annotated[User, Depends(current_user)]) -> User:
+    if user.role != "admin":
+        raise GameError("forbidden", "仅管理员可以执行此操作")
     return user
 
 
-def require_role(role: str):
-    async def dependency(request: Request, user: Annotated[User, Depends(current_user)]) -> User:
-        container(request).identity.require_role(user, role)
-        return user
-
-    return dependency
-
-
-async def editor_actor(user: Annotated[User, Depends(require_role("editor"))]) -> str:
+async def admin_actor(user: Annotated[User, Depends(admin_user)]) -> str:
     return user.username
 
 
-async def admin_actor(user: Annotated[User, Depends(require_role("admin"))]) -> str:
-    return user.username
-
-
-def require_scope(scope: str):
-    async def dependency(request: Request) -> ServiceIdentity:
-        return await container(request).identity.service(
-            request.headers.get("authorization", ""), scope
-        )
-
-    return dependency
-
-
-async def player_actor(request: Request):
-    actor = await container(request).identity.player(
-        request.headers.get("authorization", ""),
-        request.headers.get("x-player-openid", ""),
-        request.headers.get("x-actor-superuser", "false"),
-        client_ip(request),
+async def player_actor(request: Request, caller: Annotated[Principal, Depends(principal)]) -> None:
+    """The verified account owns the player identity. An admin action may explicitly target other players."""
+    if not caller.subject and caller.role != "admin":
+        raise GameError("forbidden", "请先注册并绑定玩家身份")
+    container(request).identity.player_limiter.check(caller.owner)
+    request.state.player_actor = RequestContext(
+        subject=caller.subject, role=caller.role, ip=client_ip(request)
     )
-    request.state.player_actor = actor
-    return actor
-
-
-async def health_access(request: Request):
-    if session_token(request):
-        return await current_user(request)
-    identity = await container(request).identity.service(request.headers.get("authorization", ""))
-    if not {"sim", "player"}.intersection(identity.scopes):
-        raise GameError("forbidden")
-    return identity
+    request.state.account_owner = caller.owner

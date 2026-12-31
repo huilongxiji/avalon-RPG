@@ -191,7 +191,7 @@ async def _run_command(raw: str, text_: str, *, openid: str, superuser: bool = F
             parsed.body['expected_name'] = pending[1].get('name')
     query = {**parsed.query, **({'with_rules': 'true'} if parsed.key in ('market', 'rank') else {})}
     try:
-        data = await client().call(parsed.key, player_id=openid, superuser=superuser, request_id=request_id,
+        data = await client().call(parsed.key, player_id=openid, request_id=request_id,
                                    path=parsed.path, body=parsed.body or None, query=query)
     except GameError as exc:
         if exc.code == 'confirm':

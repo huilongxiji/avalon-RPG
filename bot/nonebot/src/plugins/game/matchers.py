@@ -1,4 +1,4 @@
-"""按指令表注册响应器：每条指令（含别名）一个响应器，超管指令只响应超级用户；另有战报按钮回调。"""
+"""按指令表注册响应器，管理员权限由后端账号角色确定，另有战报按钮回调。"""
 
 from __future__ import annotations
 
@@ -8,11 +8,10 @@ from nonebot import on_command, on_notice
 from nonebot.adapters.onebot.v11 import MessageEvent
 from nonebot.matcher import Matcher
 from nonebot.params import Depends
-from nonebot.permission import SUPERUSER
 
 from .commands import COMMANDS
 from .dependencies import GameCall, get_game_call
-from .handlers import battle_click, handle_battle_click, handle_command
+from .handlers import battle_click, handle_battle_click, handle_command, handle_register
 
 
 async def _handle(event: MessageEvent, matcher: Matcher,
@@ -20,10 +19,12 @@ async def _handle(event: MessageEvent, matcher: Matcher,
     await handle_command(event, matcher, call)
 
 
+register = on_command("注册", priority=10, block=True, handlers=[handle_register])
+
 MATCHERS = {}
 for _command in COMMANDS:
     MATCHERS[_command.name] = on_command(
-        _command.name, aliases=set(_command.aliases) or None, permission=SUPERUSER if _command.admin else None,
+        _command.name, aliases=set(_command.aliases) or None,
         priority=10, block=True, state={'avalon_feature': _command.group, 'avalon_command': _command.name},
         handlers=[_handle],
     )

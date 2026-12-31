@@ -11,8 +11,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 # 事件类型
-RULES_ACTIVATED = "rules.activated"        # 规则版本已激活，客户端应刷新缓存
-RULES_DRAFT_CHANGED = "rules.draft_changed"
+RULES_ACTIVATED = "rules.activated"        # 规则已更新，客户端应刷新缓存
 PLAYER_LEVEL_UP = "player.level_up"
 WORLD_BOSS_SETTLED = "world_boss.settled"
 SIM_PROGRESS = "sim.progress"              # 模拟任务进度
@@ -21,7 +20,6 @@ SERVICE_STATUS = "service.status"          # 编排程序报告的服务状态�
 
 EVENT_TYPES = (
     RULES_ACTIVATED,
-    RULES_DRAFT_CHANGED,
     PLAYER_LEVEL_UP,
     WORLD_BOSS_SETTLED,
     SIM_PROGRESS,

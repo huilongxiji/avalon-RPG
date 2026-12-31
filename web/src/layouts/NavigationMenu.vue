@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{ activeMenu: string; canManageUsers: boolean }>()
+defineProps<{ activeMenu: string }>()
 const emit = defineEmits<{ select: [] }>()
 </script>
 
@@ -11,6 +11,7 @@ const emit = defineEmits<{ select: [] }>()
     <div class="nav-group-label">核心内容工作台</div>
     <el-menu-item index="/items">装备与效果工坊</el-menu-item>
     <el-menu-item index="/dungeons">副本与怪物编排</el-menu-item>
+    <el-menu-item index="/shop">商城管理</el-menu-item>
 
     <div class="nav-group-label">规则积木库</div>
     <el-menu-item index="/formulas">公式与机制库</el-menu-item>
@@ -22,7 +23,7 @@ const emit = defineEmits<{ select: [] }>()
 
     <div class="nav-group-label">全局设置与权限</div>
     <el-menu-item index="/settings">全局规则与世界 BOSS</el-menu-item>
-    <el-menu-item v-if="canManageUsers" index="/users">网站账号管理</el-menu-item>
+    <el-menu-item index="/users">账号管理</el-menu-item>
   </el-menu>
 </template>
 

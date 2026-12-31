@@ -85,7 +85,6 @@ ERROR_MESSAGES: dict[str, str] = {
     "no_owed": "没有需要补签的天数",
     # 规则
     "rules_invalid": "规则校验未通过",
-    "rules_not_draft": "只能修改草稿版本",
     "rules_conflict": "规则版本已变化，请刷新后再试",
     "expr_invalid": "表达式不正确",
     # 模拟

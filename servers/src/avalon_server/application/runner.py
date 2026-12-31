@@ -31,6 +31,7 @@ class BackendRunner:
                 host=settings.host,
                 port=settings.port,
                 workers=1,
+                proxy_headers=False,  # 授信来源按直连地址判断，不信任转发头。
                 reload=reload,
                 reload_dirs=[str(server_dir / "src")]
                 if reload

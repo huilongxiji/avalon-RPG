@@ -37,7 +37,7 @@ COMMANDS = (
     Command("分解", "<背包序号> [数量]", group="背包"), Command("背包扩容", "<背包序号>", group="背包"),
     Command("合成", "[配方编号]", group="背包"), Command("仓库", group="背包"),
     Command("使用", "<编号> [数量或选择]", group="背包"), Command("道具合成", "[产物名称] [数量]", group="背包"),
-    Command("商城", "土罐 [副本编号] [数量] / 世界币 [编号] [数量]", group="交易"),
+    Command("商城", "土罐 [副本编号] [数量] / 世界币 [商品编号] [数量]", group="交易"),
     Command("兑换", "<兑换码>"), Command("兑换码"),
     Command("副本", "[编号]", group="副本"), Command("副本图鉴", "<编号>", group="副本"),
     Command("战报详情", group="副本"), Command("爬塔", group="副本"), Command("爬塔选择", "[副本编号 序号]", group="副本"),
@@ -87,8 +87,8 @@ class Usage(Exception):
 _TARGET = "<@/openid/全服>"
 _OPENID = re.compile(r"^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9]+$")
 _ENHANCE = re.compile(r"^[+＋](\d+)$")
-MARKET_USAGE = "市场\n详情 <编号>\n上架 <背包序号> [数量] <单价>\n购买 <编号> [数量]\n下架 <编号>"
-SHOP_USAGE = "用法: 商城 土罐 [副本编号] [数量]\n不填副本编号查看价格列表\n用法: 商城 世界币 [编号] [数量]\n不填编号查看世界币商城"
+MARKET_USAGE = "市场 查看在售装备\n详情 <编号>\n上架 <背包序号> [数量] <单价>\n购买 <编号> [数量]\n下架 <编号>"
+SHOP_USAGE = "用法: 商城 土罐 [副本编号] [数量]\n用法: 商城 世界币 [商品编号] [数量]\n省略编号查看在售商品、价格和库存"
 ENHANCE_USAGE = "用法: 强化武器[目标等级]\n部位: 武器/护甲/手镯/项链（宝石不可强化）\n不填目标则强化 1 级"
 TEMPER_USAGE = "用法: 淬炼武器\n部位: 武器/护甲/手镯/项链（宝石不可淬炼）\n仅限5本及以上副本的装备，消耗该副本隐秘宝石与34%基准强化代币"
 STATIC = {  # 不调用接口、直接回复的写法
@@ -105,7 +105,7 @@ ADMIN_USAGE = {
     "批量给物品": f"用法: 批量给物品 {_TARGET} <编号> <编号> ...",
     "删除物品": f"用法: 删除物品 {_TARGET} <物品名> [+强化] [数量或全部]",
     "删除装备": f"用法: 删除装备 {_TARGET} <部位>",
-    "给道具": "用法: 给道具 <@/openid/user_id/全服> <名称> [数量]",
+    "给道具": "用法: 给道具 <@/openid/全服> <名称> [数量]",
     "删除道具": f"用法: 删除道具 {_TARGET} <道具名> [数量或全部]",
     "生成兑换码": "用法: 生成兑换码 <名称> [数量]",
     "补签": f"用法: 补签 {_TARGET} [天数或全部]",
@@ -137,15 +137,15 @@ def _gem_features(tokens: list[str]) -> tuple[str, list[str]]:
 
 
 def _targets(name: str, tokens: list[str], mentions: list[str]) -> tuple[dict, list[str]]:
-    """旧版 collect_openids：全服 / 艾特 / openid（字母加数字）；第一个参数也可以是 user_id。"""
+    """支持全服、艾特或直接传 openid。部分适配器的 openid 是纯数字。"""
     usage = ADMIN_USAGE[name]
     if any(t in ("全服", "所有人") for t in tokens):
         return {"targets": [], "all_players": True}, [t for t in tokens if t not in ("全服", "所有人")]
     targets, rest = list(mentions), []
     lone = name in ("补签", "必遇", "给周卡", "给月卡", "给年卡")  # 这些指令可以只写目标
     for index, token in enumerate(tokens):
-        user_id = index == 0 and not mentions and token.isdigit() and (len(tokens) > 1 or lone)
-        if _OPENID.match(token) or user_id:
+        numeric_id = index == 0 and not mentions and token.isdigit() and (len(tokens) > 1 or lone)
+        if _OPENID.match(token) or numeric_id:
             if token not in targets:
                 targets.append(token)
         else:
@@ -410,11 +410,12 @@ def _player(name: str, tokens: list[str], whole: str, raw: str) -> Parsed:
     if name == "商城":
         kind = {"土罐": "box", "世界币": "world"}.get(tokens[0] if tokens else "")
         rest = tokens[1:]
-        if kind is None or len(rest) > 2 or rest and not rest[0].isdigit() or len(rest) == 2 and not _positive(rest[1]):
+        if kind is None or len(rest) > 2 or any(len(t) > 7 or not t.isdecimal() for t in rest):
             raise Usage(SHOP_USAGE)
         if not rest:
             return Parsed("shop", query={"kind": kind})
-        return Parsed("shop_buy", body={"kind": kind, "index": int(rest[0]), "quantity": int(rest[1]) if len(rest) == 2 else 1})
+        index, quantity = _index_qty(rest, SHOP_USAGE)
+        return Parsed("shop_buy", body={"kind": kind, "index": index, "quantity": quantity})
     if name == "兑换":
         if not whole or whole == "兑换" or whole.startswith("兑换码"):
             raise Usage("用法: 兑换 <兑换码>")

@@ -5,7 +5,6 @@ from avalon_server.infrastructure.models.game import (
     Account,
     CommandReceipt,
     GameAudit,
-    MarketListing,
 )
 
 
@@ -16,4 +15,3 @@ class GameApplicationRepository:
         self.account: ModelRepository[Account] = ModelRepository(Account)
         self.command_receipt: ModelRepository[CommandReceipt] = ModelRepository(CommandReceipt)
         self.game_audit: ModelRepository[GameAudit] = ModelRepository(GameAudit)
-        self.market_listing: ModelRepository[MarketListing] = ModelRepository(MarketListing)

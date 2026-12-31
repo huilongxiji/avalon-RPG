@@ -16,7 +16,7 @@ const loading = ref(false)
 const error = ref('')
 const editing = ref<WebUser | null>(null)
 const editOpen = ref(false)
-const form = reactive<{ role: Role; disabled: boolean }>({ role: 'viewer', disabled: false })
+const form = reactive<{ role: Role; disabled: boolean }>({ role: 'user', disabled: false })
 const saving = ref(false)
 const saveError = ref('')
 const passwordOpen = ref(false)
@@ -54,7 +54,8 @@ async function save() {
     const changed = form.role !== editing.value.role || form.disabled !== editing.value.disabled
     if (changed) {
       try {
-        await ElMessageBox.confirm(`保存后「${editing.value.username}」需要重新登录。${form.disabled ? '禁用后将无法访问网站。' : ''}`, '确认账号变更', { confirmButtonText: '保存变更', cancelButtonText: '取消', type: 'warning' })
+        const effect = form.disabled ? '账号将被禁用。' : ROLE_HELP[form.role] + '。'
+        await ElMessageBox.confirm(`「${editing.value.username}」的权限变更将立即生效。${effect}`, '确认账号变更', { confirmButtonText: '保存变更', cancelButtonText: '取消', type: 'warning' })
       } catch { return }
     }
     await updateUser(editing.value.id, form.role, form.disabled)
@@ -71,29 +72,39 @@ onMounted(load)
 
 <template>
   <section class="users-page">
-    <div class="heading"><div><h2>网站用户</h2><p>管理可访问网站的账号、权限和登录状态。</p></div><el-tag type="info">共 {{ total }} 个账号</el-tag></div>
+    <div class="heading"><div><h2>账号管理</h2><p>仅管理员可进入管理网站。普通用户可通过已授权的客户端使用用户接口。</p></div><el-tag type="info">共 {{ total }} 个账号</el-tag></div>
     <el-form class="filters" inline @submit.prevent="search">
-      <el-form-item label="账号"><el-input v-model="q" placeholder="搜索账号" clearable :maxlength="64" @clear="search" /></el-form-item>
+      <el-form-item label="账号"><el-input v-model="q" placeholder="用户名、OpenID 或平台账号" style="width: 232px" clearable :maxlength="64" @clear="search" /></el-form-item>
       <el-form-item label="角色"><el-select v-model="role" style="width: 150px" clearable placeholder="全部角色" @change="search"><el-option v-for="(label, key) in ROLE_LABELS" :key="key" :label="label" :value="key" /></el-select></el-form-item>
-      <el-form-item label="状态"><el-select v-model="status" style="width: 120px" clearable placeholder="全部状态" @change="search"><el-option label="可登录" value="false" /><el-option label="已禁用" value="true" /></el-select></el-form-item>
+      <el-form-item label="状态"><el-select v-model="status" style="width: 120px" clearable placeholder="全部状态" @change="search"><el-option label="已启用" value="false" /><el-option label="已禁用" value="true" /></el-select></el-form-item>
       <el-form-item><el-button type="primary" native-type="submit" :loading="loading">查询</el-button><el-button :disabled="loading" @click="load">刷新</el-button></el-form-item>
     </el-form>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon role="alert" />
-    <el-table v-loading="loading" :data="rows" row-key="id" empty-text="没有符合条件的网站账号">
+    <el-table v-loading="loading" :data="rows" row-key="id" empty-text="没有符合条件的账号">
       <el-table-column label="账号" min-width="180"><template #default="{ row }"><b>{{ row.username }}</b><el-tag v-if="row.id === auth.user?.id" size="small" class="self-tag">当前账号</el-tag></template></el-table-column>
       <el-table-column label="角色" min-width="130"><template #default="{ row }">{{ ROLE_LABELS[row.role as Role] ?? row.role }}</template></el-table-column>
-      <el-table-column label="状态" width="100"><template #default="{ row }"><el-tag :type="row.disabled ? 'danger' : 'success'">{{ row.disabled ? '已禁用' : '可登录' }}</el-tag></template></el-table-column>
+      <el-table-column label="状态" width="100"><template #default="{ row }"><el-tag :type="row.disabled ? 'danger' : 'success'">{{ row.disabled ? '已禁用' : '已启用' }}</el-tag></template></el-table-column>
+      <el-table-column label="玩家 OpenID" min-width="150" show-overflow-tooltip><template #default="{ row }">{{ row.openid || '未绑定' }}</template></el-table-column>
+      <el-table-column label="已验证的平台账号" min-width="164" show-overflow-tooltip><template #default="{ row }">{{ row.user_id || '未验证' }}</template></el-table-column>
       <el-table-column label="最近登录" min-width="190"><template #default="{ row }">{{ time(row.last_login_at) }}</template></el-table-column>
       <el-table-column label="创建时间" min-width="190"><template #default="{ row }">{{ time(row.created_at) }}</template></el-table-column>
-      <el-table-column label="操作" width="190" fixed="right"><template #default="{ row }"><template v-if="row.id !== auth.user?.id"><el-button link type="primary" @click="edit(row)">权限与状态</el-button><el-button link type="primary" @click="reset(row)">重置密码</el-button></template><span v-else class="muted">在右上角修改密码</span></template></el-table-column>
+      <el-table-column label="操作" width="190" fixed="right">
+        <template #default="{ row }">
+          <template v-if="row.id !== auth.user?.id">
+            <el-button link type="primary" @click="edit(row)">权限与状态</el-button>
+            <el-button v-if="row.role === 'admin'" link type="primary" @click="reset(row)">重置密码</el-button>
+          </template>
+          <span v-else class="muted">在右上角修改密码</span>
+        </template>
+      </el-table-column>
     </el-table>
     <el-pagination class="pagination" v-model:current-page="page" :page-size="20" :total="total" layout="total, prev, pager, next" @current-change="load" />
     <el-dialog v-model="editOpen" :title="`权限与状态 · ${editing?.username ?? ''}`" width="min(460px, 94vw)" :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving" destroy-on-close>
       <el-alert v-if="saveError" :title="saveError" type="error" :closable="false" show-icon />
       <el-form label-position="top" @submit.prevent="save">
-        <el-form-item label="网站角色"><el-select v-model="form.role" :disabled="saving"><el-option v-for="(label, key) in ROLE_LABELS" :key="key" :label="label" :value="key" /></el-select><span class="muted">{{ ROLE_HELP[form.role] }}</span></el-form-item>
-        <el-form-item label="账号状态"><el-switch v-model="form.disabled" active-text="已禁用" inactive-text="可登录" :disabled="saving" /></el-form-item>
-        <p class="muted">修改权限或状态后，该账号的现有登录会立即失效。</p>
+        <el-form-item label="角色"><el-select v-model="form.role" :disabled="saving"><el-option v-for="(label, key) in ROLE_LABELS" :key="key" :label="label" :value="key" /></el-select><span class="muted">{{ ROLE_HELP[form.role] }}</span></el-form-item>
+        <el-form-item label="账号状态"><el-switch v-model="form.disabled" active-text="已禁用" inactive-text="已启用" :disabled="saving" /></el-form-item>
+        <p class="muted">权限或状态变更会立即生效，该账号已有的管理网站会话也会失效。</p>
         <div class="actions"><el-button :disabled="saving" @click="editOpen = false">取消</el-button><el-button type="primary" native-type="submit" :loading="saving">保存</el-button></div>
       </el-form>
     </el-dialog>

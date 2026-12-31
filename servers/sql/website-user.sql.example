@@ -14,14 +14,14 @@ CREATE TEMP TABLE website_account_input (
     password_hash TEXT NOT NULL CHECK (
         password_hash GLOB 'pbkdf2_sha256$600000$*' AND length(password_hash) = 90
     ),
-    role TEXT NOT NULL CHECK (role IN ('viewer', 'editor', 'admin', 'super'))
+    role TEXT NOT NULL CHECK (role = 'admin')
 );
 
--- 首个账号应为 super；其他账号按需要选择 viewer / editor / admin / super。
+-- 网站只供管理员进入。普通用户通过已验证的注册渠道或 create-user 绑定玩家。
 -- 只填写下一行 VALUES：第一个空字符串填账号，第二个填完整密码哈希。
 -- 不需要修改上面的 CHECK 约束；任意一项留空都会拒绝插入。
 INSERT INTO website_account_input (username, password_hash, role)
-VALUES ('', '', 'super');
+VALUES ('', '', 'admin');
 
 INSERT INTO admin_users (username, password_hash, role, disabled, created_at, last_login_at)
 SELECT username, password_hash, role, 0, strftime('%Y-%m-%d %H:%M:%f+00:00', 'now'), NULL

@@ -1,4 +1,4 @@
-"""core.db 的模型：网站账号、令牌、审计。令牌只存哈希值，不存原文。"""
+"""个人账号、玩家绑定、令牌与审计。令牌只保存摘要。"""
 
 from __future__ import annotations
 
@@ -10,7 +10,9 @@ class AdminUser(Model):
     id = fields.IntField(primary_key=True)
     username = fields.CharField(max_length=64, unique=True)
     password_hash = fields.CharField(max_length=256)
-    role = fields.CharField(max_length=16, default="viewer")  # viewer / editor / admin / super
+    role = fields.CharField(max_length=16, default="user")
+    openid = fields.CharField(max_length=64, null=True, unique=True)
+    platform_user_id = fields.CharField(max_length=64, null=True, unique=True)
     disabled = fields.BooleanField(default=False)
     created_at = fields.DatetimeField(auto_now_add=True)
     last_login_at = fields.DatetimeField(null=True)
@@ -20,7 +22,7 @@ class AdminUser(Model):
 
 
 class WebSession(Model):
-    """网站会话：只存令牌哈希；账号通过离线维护命令创建，运行期间不开放注册。"""
+    """管理员密码登录会话，仅保存摘要。"""
 
     id = fields.IntField(primary_key=True)
     user = fields.ForeignKeyField(
@@ -33,20 +35,6 @@ class WebSession(Model):
 
     class Meta:
         table = "web_sessions"
-
-
-class ServiceToken(Model):
-    """服务令牌：bot 前端、模拟器调用 API 时使用。"""
-
-    id = fields.IntField(primary_key=True)
-    name = fields.CharField(max_length=64, unique=True)
-    token_hash = fields.CharField(max_length=64, unique=True)
-    scopes = fields.JSONField(default=list)  # 例如 ["player", "sim"]
-    revoked = fields.BooleanField(default=False)
-    created_at = fields.DatetimeField(auto_now_add=True)
-
-    class Meta:
-        table = "service_tokens"
 
 
 class AuditLog(Model):

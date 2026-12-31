@@ -30,7 +30,11 @@ export class RequestError extends Error {
 }
 
 const API_BASE_KEY = 'avalon.api_base'
-const SESSION_TOKEN_KEY = 'avalon.session_token'
+const SESSION_KEY = 'avalon.admin_session'
+
+export function isAdminSession(value: unknown): value is string {
+  return typeof value === 'string' && /^Bearer session\.[a-zA-Z0-9_-]+$/.test(value)
+}
 
 export function validateApiBase(raw: string): string {
   let text = raw.trim().replace(/\/+$/, '')
@@ -52,7 +56,7 @@ export function validateApiBase(raw: string): string {
 }
 
 function defaultApiBase(): string {
-  const envBase = (import.meta.env.AVALON_PUBLIC_API_BASE as string | undefined) ?? ''
+  const envBase = (import.meta.env.DEV && import.meta.env.AVALON_DEV_ORIGIN) || import.meta.env.AVALON_PUBLIC_API_BASE || ''
   try {
     return validateApiBase(envBase)
   } catch {
@@ -69,14 +73,18 @@ let currentApiBase = (() => {
   }
 })()
 
-let csrfToken = ''
-let sessionToken = (() => {
+// 在各标签页共享服务器地址，但登录凭据仅用于当前标签页登录时选择的后端。
+let sessionHeader: string = (() => {
   try {
-    return sessionStorage.getItem(SESSION_TOKEN_KEY) ?? ''
+    const stored = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null')
+    if (stored?.base === currentApiBase && isAdminSession(stored.authorization)) return stored.authorization
+    sessionStorage.removeItem(SESSION_KEY)
   } catch {
-    return ''
+    // 浏览器可能禁用会话存储。
   }
+  return ''
 })()
+let generation = 0
 
 export function getApiBase(): string {
   return currentApiBase
@@ -87,61 +95,48 @@ export function getApiBaseLabel(): string {
   return currentApiBase.replace(/^https?:\/\//, '')
 }
 
-export function isCrossOriginDirect(): boolean {
-  if (!currentApiBase || import.meta.env.DEV) return false
-  return typeof window !== 'undefined' && currentApiBase !== window.location.origin
-}
-
 export function setApiBase(raw: string): string {
-  const normalized = validateApiBase(raw)
+  const normalized = validateApiBase(raw) || defaultApiBase()
+  if (normalized === currentApiBase) return normalized
+  setAdminSession('')
   currentApiBase = normalized
   try {
-    if (normalized) localStorage.setItem(API_BASE_KEY, normalized)
+    if (normalized && normalized !== defaultApiBase()) localStorage.setItem(API_BASE_KEY, normalized)
     else localStorage.removeItem(API_BASE_KEY)
   } catch {
     // ignore storage errors
   }
-  setCsrfToken('')
-  setSessionToken('')
   return normalized
 }
 
-export function setCsrfToken(token: string) {
-  csrfToken = token
+export function hasAdminSession(): boolean {
+  return !!sessionHeader
 }
 
-export function setSessionToken(token: string) {
-  sessionToken = token
+export function setAdminSession(authorization: string) {
+  generation++
+  sessionHeader = authorization
   try {
-    if (token) sessionStorage.setItem(SESSION_TOKEN_KEY, token)
-    else sessionStorage.removeItem(SESSION_TOKEN_KEY)
+    if (authorization) sessionStorage.setItem(SESSION_KEY, JSON.stringify({ base: currentApiBase, authorization }))
+    else sessionStorage.removeItem(SESSION_KEY)
   } catch {
     // ignore storage errors
   }
 }
 
-function buildTransport(path: string, base: string): { url: string; headers: Record<string, string>; credentials: RequestCredentials } {
-  const extraHeaders: Record<string, string> = { 'X-Avalon-Client': 'web' }
-  // 开发模式下通过本地 Vite 动态转发到任意远程后端，彻底规避浏览器跨域 Cookie 限制
-  if (import.meta.env.DEV) {
-    if (base) extraHeaders['X-Avalon-Target'] = base
-    return { url: path, headers: extraHeaders, credentials: 'same-origin' }
-  }
-  if (base && typeof window !== 'undefined' && base !== window.location.origin) {
-    extraHeaders['X-Avalon-Session-Mode'] = 'token'
-    if (sessionToken) extraHeaders['X-Avalon-Session'] = sessionToken
-    return { url: `${base}${path}`, headers: extraHeaders, credentials: 'include' }
-  }
-  return { url: base ? `${base}${path}` : path, headers: extraHeaders, credentials: 'same-origin' }
+function buildTransport(path: string, base: string, headers = new Headers()) {
+  if (!path.startsWith('/api/') && !path.startsWith('/health/')) throw new Error('无效的后端路径')
+  if (import.meta.env.DEV && base) headers.set('X-Avalon-Target', base)
+  return { url: import.meta.env.DEV ? path : base + path, headers }
 }
 
 export async function probeBackend(rawBase: string): Promise<{ ok: boolean; message: string; normalized: string }> {
-  const normalized = validateApiBase(rawBase)
-  const { url, headers, credentials } = buildTransport('/health/ready', normalized)
+  const normalized = validateApiBase(rawBase) || defaultApiBase()
+  const { url, headers } = buildTransport('/health/ready', normalized)
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), 6000)
   try {
-    const resp = await fetch(url, { method: 'GET', headers, credentials, cache: 'no-store', signal: ctrl.signal })
+    const resp = await fetch(url, { headers, credentials: 'omit', cache: 'no-store', signal: ctrl.signal })
     const data = (await resp.json().catch(() => null)) as { ok?: boolean; error?: { message?: string } } | null
     if (resp.ok && data?.ok) {
       return { ok: true, normalized, message: `连接成功：${normalized || '默认后端'} 服务已就绪` }
@@ -162,30 +157,32 @@ export async function probeBackend(rawBase: string): Promise<{ ok: boolean; mess
 }
 
 export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const { url, headers: transportHeaders, credentials } = buildTransport(path, currentApiBase)
-  const headers = new Headers(init.headers)
-  for (const [k, v] of Object.entries(transportHeaders)) headers.set(k, v)
-  if (csrfToken && !['GET', 'HEAD'].includes(init.method?.toUpperCase() ?? 'GET')) {
-    headers.set('X-CSRF-Token', csrfToken)
-  }
+  return (await requestWithHeaders<T>(path, init)).data
+}
+
+export async function requestWithHeaders<T>(path: string, init: RequestInit) {
+  const started = generation
+  const { url, headers } = buildTransport(path, currentApiBase, new Headers(init.headers))
+  const login = path === '/api/v1/auth/login'
+  if (!login && sessionHeader) headers.set('Authorization', sessionHeader)
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   let resp: Response
   try {
-    resp = await fetch(url, { ...init, headers, credentials, cache: 'no-store' })
+    resp = await fetch(url, { ...init, headers, credentials: 'omit', cache: 'no-store', redirect: 'error' })
   } catch {
     const target = currentApiBase ? `远程后端（${currentApiBase}）` : 'API 后端'
     throw new RequestError('unavailable', `连不上${target}，请检查后端地址或服务是否已启动`)
   }
-  let body: ApiResponse<T>
-  try {
-    body = (await resp.json()) as ApiResponse<T>
-  } catch {
+  const body = (await resp.json().catch(() => null)) as ApiResponse<T> | null
+  if (started !== generation) throw new RequestError('cancelled', '登录状态或服务器已变更，请重试')
+  if (resp.status === 401 && !login && path !== '/api/v1/auth/me') {
+    setAdminSession('')
+    window.dispatchEvent(new Event('avalon:unauthorized'))
+  }
+  if (typeof body?.ok !== 'boolean') {
     throw new RequestError('internal', `后端返回了无法识别的内容（状态码 ${resp.status}）`, {}, resp.status)
   }
-  if (!body.ok) {
-    if (resp.status === 401 && !['/api/v1/auth/login', '/api/v1/auth/me'].includes(path)) {
-      window.dispatchEvent(new Event('avalon:unauthorized'))
-    }
+  if (!resp.ok || !body.ok) {
     throw new RequestError(
       body.error?.code ?? (resp.status === 404 ? 'route_not_found' : 'internal'),
       body.error?.message ?? `请求失败（HTTP ${resp.status}）`,
@@ -193,5 +190,5 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
       resp.status,
     )
   }
-  return body.data as T
+  return { data: body.data as T, headers: resp.headers }
 }
