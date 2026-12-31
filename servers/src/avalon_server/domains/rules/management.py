@@ -33,6 +33,7 @@ from avalon_contracts.rules.prop import PropDef, RecipeDef
 from avalon_contracts.rules.stack import StackDef
 from avalon_engine.data import RuleData
 from avalon_engine.ruleset import IMPLEMENTED_ACTIONS, IMPLEMENTED_TRIGGERS
+from avalon_server.domains.inventory.policies import FRAGMENT_NAME, GIFT_BOX_NAME
 
 from .action_fields import check_action
 from .editing import atomic_edit
@@ -191,12 +192,20 @@ def references(data: RuleData, category: str, obj: BaseModel) -> list[str]:
             if any((r.name == name for r in x.prop_rewards))
         ]
         out += [
-            f"{label}：{x.output}"
-            for (label, group) in (("配方", data.recipes), ("道具配方", data.prop_recipes))
-            for x in group
+            f"道具配方：{x.output}"
+            for x in data.prop_recipes
             if x.output == name or any((i.name == name for i in x.inputs))
         ]
         out += [f"设定：{x.key}" for x in data.settings if name in set(_strings(x.value))]
+        if name in (FRAGMENT_NAME, GIFT_BOX_NAME):
+            out.append("系统礼盒与碎片合成")
+        if name == "体力药（中）" and any(x.key == "easter_codes" and x.value for x in data.settings):
+            out.append("彩蛋兑换码奖励")
+        out += [
+            f"首领装备分解：{m.name}"
+            for m in data.monsters
+            if m.kind == "boss" and (m.info_rewards or m.rewards) and name == f"{m.name}精华"
+        ]
     elif category == "stacks":
         pattern = re.compile("\\.stacks\\." + re.escape(key) + "(?:\\b|$)")
         out += [
@@ -207,7 +216,9 @@ def references(data: RuleData, category: str, obj: BaseModel) -> list[str]:
     return sorted(set(out))
 
 
-def record(data: RuleData, category: str, obj: BaseModel, protected_props: set[int]) -> RuleRecord:
+def record(
+    data: RuleData, category: str, obj: BaseModel, protected_props: dict[int, str] | None = None
+) -> RuleRecord:
     raw = document(obj)
     if category == "drops":
         raw = {k: raw[k] for k in ("rewards", "prop_rewards", "info_rewards")}
@@ -233,11 +244,7 @@ def record(data: RuleData, category: str, obj: BaseModel, protected_props: set[i
         )
     elif category == "stacks":
         summary = f"上限：{(obj.max if obj.max is not None else '不限')}"
-    protected = (
-        "曾经发布的道具可能仍在玩家仓库中，不能删除"
-        if category == "props" and obj.id in protected_props
-        else ""
-    )
+    protected = protected_props.get(obj.id, "") if category == "props" and protected_props else ""
     if category == "drops":
         protected = "掉落属于怪物，可编辑或清空掉落列表"
     return RuleRecord(
@@ -395,7 +402,7 @@ class RuleManager:
     @atomic_edit
     async def listing(self, category: RuleCategory, use_draft: bool) -> RuleRecords:
         (version, data, is_draft) = await self.pick(use_draft)
-        protected = await self._published_props() if category == "props" else set()
+        protected = await self.repository.protected_props(data) if category == "props" else None
         return RuleRecords(
             version_id=version,
             draft=is_draft,
@@ -532,14 +539,14 @@ class RuleManager:
             after=document(value),
         )
         return record(
-            data, category, value, await self._published_props() if category == "props" else set()
+            data, category, value, await self.repository.protected_props(data) if category == "props" else None
         )
 
     @atomic_edit
     async def remove(self, category: RuleCategory, key: str, body: RuleDelete, *, actor: str):
         (row, data, old) = await self._prepare(category, key, body)
         info = record(
-            data, category, old, await self._published_props() if category == "props" else set()
+            data, category, old, await self.repository.protected_props(data) if category == "props" else None
         )
         if info.protected_reason:
             raise GameError("invalid", info.protected_reason)
@@ -633,8 +640,8 @@ class RuleManager:
             after=document(monster),
         )
         return {
-            "monster": record(candidate, "monsters", monster, set()).model_dump(mode="json"),
-            "dungeon": record(candidate, "dungeons", updated_dungeon, set()).model_dump(mode="json"),
+            "monster": record(candidate, "monsters", monster).model_dump(mode="json"),
+            "dungeon": record(candidate, "dungeons", updated_dungeon).model_dump(mode="json"),
         }
 
     @atomic_edit
@@ -688,4 +695,4 @@ class RuleManager:
             target=f"副本 {dungeon.id} {dungeon.name}",
             after=document(dungeon),
         )
-        return record(candidate, "dungeons", dungeon, set())
+        return record(candidate, "dungeons", dungeon)

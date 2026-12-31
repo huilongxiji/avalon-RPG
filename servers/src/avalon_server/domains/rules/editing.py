@@ -14,7 +14,7 @@ from tortoise import connections
 from avalon_contracts.errors import GameError
 from avalon_contracts.events import RULES_ACTIVATED, Event
 from avalon_contracts.rules.formula import REQUIRED_FORMULAS, FormulaDef
-from avalon_contracts.rules.item import ItemDef
+from avalon_contracts.rules.item import SPONSOR_ITEM_ID_START, ItemDef
 from avalon_contracts.rules.prop import RecipeInput
 from avalon_contracts.rules.setting import SettingDef
 from avalon_contracts.rules.version import RuleVersionInfo, ValidateResult
@@ -25,9 +25,11 @@ from avalon_server.infrastructure.models.game import (
     Equipped,
     InventoryItem,
     RuntimeOverride,
+    TowerPick,
 )
 from avalon_server.infrastructure.models.rules import RuleVersion
 
+from .item_number import ensure_unowned, move_item_references, move_weapon_effects
 from .item_removal import ItemRemovalRepository, remove_items
 from .validation import compile_rules, self_test
 from .views import effect_called_formulas
@@ -206,6 +208,15 @@ class RuleEditor:
         self.notify_change(RULES_ACTIVATED, version_id=row.id)
         return rules
 
+    async def ensure_new_item_ids(self, data: RuleData, ids: set[int]) -> None:
+        """在规则写事务内，检查普通装备手工编号与现存规则、存档的冲突。"""
+        if any(not 0 <= number < SPONSOR_ITEM_ID_START for number in ids):
+            raise GameError("invalid", f"普通装备编号须为 0～{SPONSOR_ITEM_ID_START - 1}")
+        for existing in data.items:
+            if existing.id in ids:
+                raise GameError("rules_conflict", f"装备编号 {existing.id} 已被「{existing.name}」使用")
+        await ensure_unowned(ids)
+
     @atomic_edit
     async def save_item(self, item_id: int | None, item: ItemDef, *, actor: str) -> ItemDef:
         """独立新建或修改单件装备，先完成全部重名与编译校验后再分配编号，并同步处理改名与改部位联动。"""
@@ -214,6 +225,8 @@ class RuleEditor:
         name = item.name.strip()
         if not name or len(name) > 64 or "/" in name:
             raise GameError("invalid", "装备名称须为 1～64 个字符，且不能包含斜杠")
+        if item.sponsor and item.slot != "gem":
+            raise GameError("invalid", "定制宝石只能放在宝石栏")
 
         (row, data, _) = await self.active()
         if any(i.name == name and i.id != item_id for i in data.items):
@@ -223,15 +236,21 @@ class RuleEditor:
         item = item.model_copy(update={"name": name, "stats": cleaned_stats})
 
         if item_id is None:
-            # 先使用临时占位编号执行完整业务与引擎编译检查，校验不通过时绝不消耗真实装备编号
-            placeholder_id = max((i.id for i in data.items), default=0) + 1
-            probe_item = item.model_copy(update={"id": placeholder_id})
-            probe_data = replace(data, items=[*data.items, probe_item])
-            validate_business(probe_data)
-            compile_rules(probe_data, row.id)
-
-            real_id = await self.item_ids.next_item_id()
-            item = item.model_copy(update={"id": real_id})
+            if item.id:
+                if item.sponsor:
+                    raise GameError("invalid", "定制宝石的编号由系统分配")
+                await self.ensure_new_item_ids(data, {item.id})
+            else:
+                # 先用临时编号完整检查，再分配持久编号，拒绝的请求不占序列。
+                placeholder_id = max((i.id for i in data.items), default=0) + 1
+                probe_item = item.model_copy(update={"id": placeholder_id})
+                probe_data = replace(data, items=[*data.items, probe_item])
+                validate_business(probe_data)
+                compile_rules(probe_data, row.id)
+                allocate = self.item_ids.next_gem_id if item.sponsor else self.item_ids.next_item_id
+                real_id = await allocate()
+                await ensure_unowned({real_id})
+                item = item.model_copy(update={"id": real_id})
             await self.commit_live(
                 row,
                 replace(data, items=[*data.items, item]),
@@ -242,6 +261,7 @@ class RuleEditor:
                 before=None,
                 after=_dump(item),
             )
+            self.item_ids.register(item.id)
             return item
 
         items = list(data.items)
@@ -250,10 +270,21 @@ class RuleEditor:
             raise GameError("not_found", f"没有编号为 {item_id} 的装备")
         old = items[index]
         before = _dump(old)
-        item = item.model_copy(update={"id": item_id})
+        if old.sponsor != item.sponsor:
+            raise GameError("invalid", "普通装备和定制宝石不能互相转换")
+        if old.id != item.id:
+            if old.sponsor:
+                raise GameError("invalid", "不能修改定制宝石的编号")
+            await self.ensure_new_item_ids(data, {item.id})
         items[index] = item
         candidate = replace(data, items=items)
         categories = ["items"]
+
+        if old.id != item.id and old.slot == "weapon":
+            effects = move_weapon_effects(data.effects, old.id, item.id)
+            if effects != data.effects:
+                candidate = replace(candidate, effects=effects)
+                categories.append("effects")
 
         if old.name != item.name:
             (candidate, extra_cats) = _cascade_item_rename(candidate, old.name, item.name)
@@ -268,6 +299,10 @@ class RuleEditor:
                     [item.name, item_id, item_id, old.name],
                 )
                 await BagExpand.filter(gem_name=old.name).update(gem_name=item.name)
+                for pick in await TowerPick.all():
+                    if old.name in pick.items:
+                        pick.items = [item.name if n == old.name else n for n in pick.items]
+                        await pick.save(update_fields=["items"])
                 fest = await RuntimeOverride.get_or_none(key="festival")
                 if fest and isinstance(fest.value, dict) and fest.value.get("name") == old.name:
                     fest.value = {**fest.value, "name": item.name}
@@ -299,6 +334,9 @@ class RuleEditor:
                     worn.enhance = 0
                     worn.temper = 0
                     await worn.save(update_fields=["item_id", "enhance", "temper"])
+            # 先完成原编号下的换槽退包，再一起迁移，保留每件装备的强化、淬炼和数量。
+            if old.id != item.id:
+                await move_item_references(old.id, item.id)
 
         await self.commit_live(
             row,
@@ -311,6 +349,8 @@ class RuleEditor:
             after=_dump(item),
             db_hook=_sync_ownership,
         )
+        if old.id != item.id:
+            self.item_ids.register(item.id)
         return item
 
     @atomic_edit

@@ -25,6 +25,7 @@ class Panel:
     mp: int
     penetration: int
     stamina: int
+    stamina_cap: int
     special_stamina: int
     weapon: str
     armor: str
@@ -360,6 +361,7 @@ class UserRow:
     level: int
     coins: int
     stamina: int
+    stamina_cap: int
     special_stamina: int = 0
 
 

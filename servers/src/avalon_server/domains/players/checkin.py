@@ -100,7 +100,7 @@ class CheckinService:
             gained = self.stamina_gain(user.level, new_count)
             if year_card:
                 gained = gained * (100 + self.tuning.value("year_checkin_stamina_pct")) // 100
-            gained = max(0, min(self.tuning.value("stamina_cap") - user.stamina, gained))
+            gained = self.tuning.stamina_gain(user.level, user.stamina, gained)
             user.stamina += gained
             await self.repository.save(user, update_fields=["stamina"])
             pity_gained = checkin_pity(user.level, self.context.random) if consecutive else 0
@@ -183,7 +183,7 @@ class CheckinService:
                 last_date = yesterday
             saved = broke = 0
             restored = True
-        gained = max(0, min(self.tuning.value("stamina_cap") - user.stamina, gained))
+        gained = self.tuning.stamina_gain(user.level, user.stamina, gained)
         user.stamina += gained
         await self.repository.save(user, update_fields=["stamina"])
         (state.count, state.last_date) = (count, last_date)

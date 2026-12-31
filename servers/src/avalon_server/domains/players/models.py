@@ -22,6 +22,15 @@ class Worn:
 
 
 @dataclass(frozen=True)
+class StaminaGrant:
+    ok: bool
+    error: str | None = None
+    current: int = 0
+    gained: int = 0
+    stamina_cap: int = 0
+
+
+@dataclass(frozen=True)
 class CardBonus:
     stamina: int = 0
     pity: int = 0

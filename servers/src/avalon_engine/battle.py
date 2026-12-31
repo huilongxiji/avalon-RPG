@@ -27,6 +27,7 @@ from typing import Any
 from avalon_contracts.rules.monster import MonsterDef
 
 from .expr import FORMULAS_KEY, ZeroDict
+from .game_defaults import BATTLE_DEFAULTS
 from .rng import Rng
 from .ruleset import Action, Effect, RuleSet, Trigger, to_number
 
@@ -72,18 +73,18 @@ def _clamp_stat(rules: RuleSet, key: str, value: float) -> int | float:
     return to_number(value)
 
 
-def _weapon_flags(damage_type: str, weapon_id: str = "") -> dict[str, Any]:
+def _weapon_flags(damage_type: str, weapon_id: str | int = "") -> dict[str, Any]:
     flags: dict[str, Any] = {t: damage_type == t for t in DAMAGE_TYPES}
     try:
-        flags["id"] = int(str(weapon_id).strip() or 0)
+        flags["id"] = int(str(weapon_id).strip())
     except ValueError:
-        flags["id"] = 0  # 编号不是数字时，按武器区分的效果都不生效
+        flags["id"] = -1  # 空手或无效编号。0 是有效装备编号，不能作为空手标记。
     return flags
 
 
 def weapon_flags(damage_type: str, weapon_id: str | int = "") -> dict[str, Any]:
     """表达式里的 weapon：武器种类标记和武器编号（面板、装备说明判断生效条件也用）。"""
-    return _weapon_flags(damage_type or "physical", str(weapon_id or ""))
+    return _weapon_flags(damage_type or "physical", weapon_id)
 
 
 def _normalize_effects(effects: Iterable[str | tuple[str, int]]) -> tuple[tuple[str, int], ...]:
@@ -197,7 +198,7 @@ def build_world_boss(rules: RuleSet, level: int, max_hp: int | None = None) -> F
     panel = {key: spec.default for key, spec in rules.stats.items()}
     panel.update(
         {
-            "hp": conf.get("hp", 10**12) if max_hp is None else max(1, int(max_hp)),
+            "hp": conf.get("hp", BATTLE_DEFAULTS["world_boss"]["hp"]) if max_hp is None else max(1, int(max_hp)),
             "atk": conf.get("atk", 50),
             "defense": 0,
             "agi": 0,

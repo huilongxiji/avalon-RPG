@@ -52,10 +52,10 @@ class ApplicationContainer:
             await RuleSeed(rule_dir, self.rule_repository).initialize()
             await self.rule_runtime.reload()
             manifest = json.loads((rule_dir / "manifest.json").read_text())
-            highest = await ItemRow.all().order_by("-item_id").first()
             self.item_ids = ItemIdAllocator(
                 self.settings.data_dir,
-                max(manifest["item_id_high_water"], highest.item_id if highest else 0),
+                manifest["item_id_high_water"],
+                occupied=await ItemRow.all().distinct().values_list("item_id", flat=True),
             )
             self.rule_editor = RuleEditor(
                 self.rule_repository, self.rule_runtime, self.uow, self.item_ids, events=self.events

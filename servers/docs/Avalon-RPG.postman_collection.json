@@ -3,7 +3,7 @@
     "name": "Avalon RPG · 后端接口测试",
     "_postman_id": "43382c85-78eb-5f6e-a116-481d3044100c",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "## 快速检查\n\n导入集合和一个配套环境，选中环境后运行「健康检查」下的「连通性检查 · 匿名只读」。两个请求均应返回 HTTP 200 和 ok=true。ready 返回 503 时可登录后查看详细健康状态。\n\n本地 baseUrl 为 http://127.0.0.1:7900。服务器环境的 192.0.2.1 仅为示例，请改为实际地址，含协议和端口，不带 /api/v1 或末尾斜杠。公网请使用 HTTPS。请勿在正式库批量运行整个集合。密码和登录会话只填私有环境的本地值，请勿导出或公开。\n\n## 身份与权限\n\n受保护的请求统一使用 Authorization: Bearer {{botToken}}。botToken 只填值，省略 Bearer 前缀。每次切换身份后运行「当前账号与权限」核对 data.user.role、openid 和 user_id。\n\n1. 玩家请求只接受可信事件来源直连。AVALON_IDENTITY_SOURCES 默认包含 127.0.0.1 和 ::1。经代理转发或带 Origin、Sec-Fetch-Site 等浏览器来源头的请求不能声明事件身份。\n2. 在可信测试机上将 openid 设为当前发言者的 user_openid，事件缺少该值时使用 user_id。botToken 填同一编号，特殊字符按 UTF-8 做百分号编码。首次登记还可填 userId，若事件没有平台账号，删除请求体的 user_id 字段。已登记玩家直接调用本人接口。\n3. 玩家登记成功后脚本保存返回的 openid 和编码后的 botToken。新玩家可依次同步资料、签到、查看面板。玩家操作仅限自己的角色。管理员管理指定目标请使用管理接口。\n4. 网站仅允许管理员登录。填写 webUsername 和 webPassword，运行「管理员登录」。脚本从响应头 Authorization 提取 session. 开头的值写入 botToken，保留目标 openid。脚本不可用时请手动复制去掉 Bearer 前缀后的值。会话有效期 8 小时。\n5. 提交模拟后脚本从 data.id 或 data.job.id 取得 jobId。任务状态变为 finished 后可读取报告。\n\n## 商城与装备市场\n\n系统道具和礼盒通过 /api/v1/shop 查看，玩家只能寄售持有的装备。/api/v1/market 展示在售玩家及系统装备，mine=true 仅查看自己的挂单，含暂停项。管理员在「商城管理」中分别管理商品与装备挂单，统一查询订单。写入前请核对目标变量。\n\n## 响应与排错\n\n成功查看 ok=true 和 data。失败查看 error.code、error.message 和 error.detail。401 表示身份无效或登录已过期，403 表示无权操作，409 表示冲突，422 表示参数校验失败，429 表示限流。请逐项确认测试库的库存和余额。\n\n## WebSocket\n\n本集合共 128 个 HTTP 操作。WebSocket 请另建请求，将 http/https 换为 ws/wss，握手时发送 Authorization: Bearer {{botToken}}。管理员可订阅 /ws/live，用户和管理员均可订阅本人任务的 /ws/sim/{job_id}。请勿将凭据拼到地址中。"
+    "description": "## 快速检查\n\n导入集合和一个配套环境，选中环境后运行「健康检查」下的「连通性检查 · 匿名只读」。两个请求均应返回 HTTP 200 和 ok=true。ready 返回 503 时可登录后查看详细健康状态。\n\n本地 baseUrl 为 http://127.0.0.1:7900。服务器环境的 192.0.2.1 仅为示例，请改为实际地址，含协议和端口，不带 /api/v1 或末尾斜杠。公网请使用 HTTPS。请勿在正式库批量运行整个集合。密码和登录会话只填私有环境的本地值，请勿导出或公开。\n\n## 身份与权限\n\n受保护的请求统一使用 Authorization: Bearer {{botToken}}。botToken 只填值，省略 Bearer 前缀。每次切换身份后运行「当前账号与权限」核对 data.user.role、openid 和 user_id。\n\n1. 玩家请求只接受可信事件来源直连。AVALON_IDENTITY_SOURCES 默认包含 127.0.0.1 和 ::1。经代理转发或带 Origin、Sec-Fetch-Site 等浏览器来源头的请求不能声明事件身份。\n2. 在可信测试机上将 openid 设为当前发言者的 user_openid，事件缺少该值时使用 user_id。botToken 填同一编号，特殊字符按 UTF-8 做百分号编码。首次登记还可填 userId，若事件没有平台账号，删除请求体的 user_id 字段。已登记玩家直接调用本人接口。\n3. 玩家登记成功后脚本保存返回的 openid 和编码后的 botToken。新玩家可依次同步资料、签到、查看面板。玩家操作仅限自己的角色。管理员管理指定目标请使用管理接口。\n4. 网站仅允许管理员登录。填写 webUsername 和 webPassword，运行「管理员登录」。脚本从响应头 Authorization 提取 session. 开头的值写入 botToken，保留目标 openid。脚本不可用时请手动复制去掉 Bearer 前缀后的值。会话有效期 8 小时。\n5. 提交模拟后脚本从 data.id 或 data.job.id 取得 jobId。任务状态变为 finished 后可读取报告。\n\n## 商城与装备市场\n\n系统道具和礼盒通过 /api/v1/shop 查看，玩家只能寄售持有的装备。/api/v1/market 展示在售玩家及系统装备，mine=true 仅查看自己的挂单，含暂停项。管理员在「商城管理」中分别管理商品与装备挂单，统一查询订单。写入前请核对目标变量。\n\n## 响应与排错\n\n成功查看 ok=true 和 data。失败查看 error.code、error.message 和 error.detail。401 表示身份无效或登录已过期，403 表示无权操作，409 表示冲突，422 表示参数校验失败，429 表示限流。请逐项确认测试库的库存和余额。\n\n## WebSocket\n\n本集合共 130 个 HTTP 操作。WebSocket 请另建请求，将 http/https 换为 ws/wss，握手时发送 Authorization: Bearer {{botToken}}。管理员可订阅 /ws/live，用户和管理员均可订阅本人任务的 /ws/sim/{job_id}。请勿将凭据拼到地址中。"
   },
   "item": [
     {
@@ -4335,10 +4335,10 @@
                     "{{editItemId}}"
                   ]
                 },
-                "description": "**管理员** · `PUT /api/v1/rules/items/{item_id}`\n\n仅修改刚创建的测试装备，路径编号优先。提交完整定义。\n\n会影响目标环境的数据，请在测试库中逐项执行。\n\n请求体模型 `ItemDef`。",
+                "description": "**管理员** · `PUT /api/v1/rules/items/{item_id}`\n\n仅修改刚创建的测试装备，路径传旧编号，正文 id 传目标编号。保持两者相同可保留原号。提交完整定义。\n\n会影响目标环境的数据，请在测试库中逐项执行。\n\n请求体模型 `ItemDef`。",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"id\": 0,\n  \"name\": \"Apipost测试剑\",\n  \"slot\": \"weapon\",\n  \"damage_type\": \"physical\",\n  \"stats\": {\n    \"atk\": 3\n  },\n  \"price\": 10\n}",
+                  "raw": "{\n  \"id\": {{editItemId}},\n  \"name\": \"Apipost测试剑\",\n  \"slot\": \"weapon\",\n  \"damage_type\": \"physical\",\n  \"stats\": {\n    \"atk\": 3\n  },\n  \"price\": 10\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -4504,6 +4504,83 @@
                   ]
                 },
                 "description": "**管理员** · `DELETE /api/v1/rules/formulas/{name}`\n\n仅删除无引用的测试公式。\n\n会影响目标环境的数据，请在测试库中逐项执行。"
+              },
+              "response": []
+            },
+            {
+              "name": "下载装备或怪物 Excel 模板",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{botToken}}",
+                    "type": "text",
+                    "description": "可信事件发言者编号（特殊字符按 UTF-8 百分号编码）或管理员登录会话，变量中省略 Bearer 前缀。"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/rules/excel/{{excelCategory}}/template",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "rules",
+                    "excel",
+                    "{{excelCategory}}",
+                    "template"
+                  ]
+                },
+                "description": "管理员设置 excelCategory 为 items 或 monsters。响应为 .xlsx，保存文件并填写第一张工作表。"
+              },
+              "response": []
+            },
+            {
+              "name": "预检或导入 Excel 装备与怪物",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{botToken}}",
+                    "type": "text",
+                    "description": "可信事件发言者编号（特殊字符按 UTF-8 百分号编码）或管理员登录会话，变量中省略 Bearer 前缀。"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/rules/excel/{{excelCategory}}?apply=false",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "rules",
+                    "excel",
+                    "{{excelCategory}}"
+                  ],
+                  "query": [
+                    {
+                      "key": "apply",
+                      "value": "false",
+                      "description": "默认仅预检，确认后改为 true 并发送同一文件，写入立即生效。"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "file",
+                  "file": {
+                    "src": ""
+                  }
+                },
+                "description": "管理员选择模板对应的 excelCategory，使用 binary 上传本机 .xlsx 文件。默认只预检。data.records 显示各行，data.applied 表示是否写入。"
               },
               "response": []
             }
@@ -5036,10 +5113,10 @@
                     "{{editItemId}}"
                   ]
                 },
-                "description": "**管理员** · `PUT /api/v1/rules/draft/items/{item_id}`\n\n旧版兼容路径。没有隔离草稿，写入规则立即生效。\n\n仅修改刚创建的测试装备，路径编号优先。提交完整定义。\n\n会影响目标环境的数据，请在测试库中逐项执行。\n\n请求体模型 `ItemDef`。",
+                "description": "**管理员** · `PUT /api/v1/rules/draft/items/{item_id}`\n\n旧版兼容路径。没有隔离草稿，写入规则立即生效。\n\n仅修改刚创建的测试装备，路径传旧编号，正文 id 传目标编号。保持两者相同可保留原号。提交完整定义。\n\n会影响目标环境的数据，请在测试库中逐项执行。\n\n请求体模型 `ItemDef`。",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"id\": 0,\n  \"name\": \"Apipost测试剑\",\n  \"slot\": \"weapon\",\n  \"damage_type\": \"physical\",\n  \"stats\": {\n    \"atk\": 3\n  },\n  \"price\": 10\n}",
+                  "raw": "{\n  \"id\": {{editItemId}},\n  \"name\": \"Apipost测试剑\",\n  \"slot\": \"weapon\",\n  \"damage_type\": \"physical\",\n  \"stats\": {\n    \"atk\": 3\n  },\n  \"price\": 10\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -8056,6 +8133,12 @@
       "value": "unset",
       "type": "string",
       "description": "仅在新建商品成功后自动写入管理编号。默认为无效占位值，修改或删除前请确认目标为测试商品。"
+    },
+    {
+      "key": "excelCategory",
+      "value": "items",
+      "type": "string",
+      "description": "Excel 规则类型。装备 items 或怪物 monsters。"
     }
   ]
 }

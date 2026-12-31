@@ -563,8 +563,8 @@ class DungeonService:
             coin_bonus = self.tuning.value("explore_coin_pct")
             bits.append(f"代币 +{self.tuning.value('explore_coin_pct')}%")
         if self.context.random.random() * 100 < self.tuning.value("explore_chance_pct"):
-            await self.players.add_stamina(openid, 1)
-            bits.append("体力 +1")
+            if (await self.players.grant_stamina(openid, 1)).gained:
+                bits.append("体力 +1")
         if self.context.random.random() * 100 < self.tuning.value("explore_chance_pct"):
             pity_gain = 1
             bits.append("保底值 +1")

@@ -75,6 +75,7 @@ class MaintenanceCommands:
         from ...domains.rules.repository import RuleRepository
         from ...domains.rules.runtime import RuleRuntime
         from ...infrastructure.ids import ItemIdAllocator
+        from ...infrastructure.models.rules import ItemRow
 
         patch = PATCHES.get(name)
         if patch is None:
@@ -90,7 +91,11 @@ class MaintenanceCommands:
             manifest = json.loads((self.settings.rules_dir / "manifest.json").read_text())
             editor = RuleEditor(
                 repository, runtime, uow,
-                ItemIdAllocator(self.settings.data_dir, manifest["item_id_high_water"]),
+                ItemIdAllocator(
+                    self.settings.data_dir,
+                    manifest["item_id_high_water"],
+                    occupied=await ItemRow.all().distinct().values_list("item_id", flat=True),
+                ),
             )
             async with uow.rules_transaction():
                 (row, current, _) = await editor.active()

@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from avalon_server.infrastructure.unit_of_work import CoreUnitOfWork
 
 from avalon_contracts.errors import GameError
+from avalon_contracts.rules.item import SPONSOR_ITEM_ID_START
 from avalon_server.domains.common.transactions import Rollback
 from avalon_server.domains.players.models import CardBonus
 from avalon_server.domains.players.policies import (
@@ -76,6 +77,23 @@ class BenefitsService:
         """按当前装备名找定制宝石（规则里改过名也能找到）。"""
         found = self.context.item_by_name(name.strip())
         return await self.sponsor_gem(name, item_id=found.id if found is not None and found.sponsor else None)
+
+    async def ensure_ordinary_items(self, names: list[str]) -> None:
+        """发放前一次检查整批装备。旧版可能只按名称登记了定制宝石。"""
+        if not names:
+            raise GameError("no_item")
+        items = []
+        for name in names:
+            item = self.context.item_by_name(name)
+            if item is None:
+                raise GameError("no_item")
+            items.append(item)
+        if (
+            any(item.sponsor or item.id >= SPONSOR_ITEM_ID_START for item in items)
+            or await self.repository.sponsor_gem.exists(item_id__in=[i.id for i in items])
+            or await self.repository.sponsor_gem.exists(name__in=[i.name for i in items])
+        ):
+            raise GameError("personal", "定制宝石只能通过「发放定制宝石」单独发给指定玩家")
 
     def feature_descriptions(self, gem: SponsorGem) -> list[str]:
         """装备卡片的功能说明来自实际宝石和当前规则，前端只负责排版。"""
@@ -166,7 +184,7 @@ class BenefitsService:
         if refund_stamina and gem.stamina:
             stamina_add = self.context.random.randrange(3)
             if stamina_add:
-                await self.players.add_stamina(openid, stamina_add)
+                stamina_add = (await self.players.grant_stamina(openid, stamina_add)).gained
         return None if stamina_add is None else (gem.name, None, stamina_add)
 
     async def register_sponsor_gem(
@@ -255,17 +273,13 @@ class BenefitsService:
         stamina_total: int | None = None
         pity_total: int | None = None
         if stamina:
-            player = await self.state.get_player(openid)
-            before = player.stamina if player else 0
-            (ok, _, stamina_total) = await self.players.add_stamina(openid, stamina)
-            added = stamina_total - before if ok else 0
-            if added < stamina:
+            grant = await self.players.grant_stamina(openid, stamina)
+            if grant.ok and grant.gained < stamina:
                 lines.append(
-                    f"体力已达上限 {self.tuning.value('stamina_cap')}，卡片额外体力实际到账 **{max(0, added)}**"
+                    f"体力已达上限 {grant.stamina_cap}，卡片额外体力实际到账 **{grant.gained}**"
                 )
-            stamina = max(0, added)
-            if not ok:
-                stamina_total = None
+            stamina = grant.gained
+            stamina_total = grant.current if grant.ok else None
         if pity:
             (ok, _, stored) = await self.players.add_pity(openid, pity)
             pity_total = stored if ok else None

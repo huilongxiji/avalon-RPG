@@ -78,6 +78,14 @@ curl -i "$baseUrl/health/ready"
 
 **`uv run app.py reset-data --confirm` 会清空运行数据库，仅用于重置隔离测试环境。** 命令先备份三个数据库至数据目录的 `backups/`，再重建表结构和初始规则。重置后可按 [PATCHES](servers/src/avalon_server/domains/rules/patches.py) 的登记顺序重新执行仍适用的补丁。规则补丁不会自动备份。
 
+## 升级体力、宝石编号和世界 BOSS
+
+使用旧库时，先停服并备份 `data/`，在 `servers/` 执行 `uv sync --locked` 和 `uv run app.py migrate`。在 `web/` 执行 `npm ci && npm run build`，再按原方式启动服务。请同步部署后端、Bot 和网站。
+
+- 迁移 0012 清除今天以前的世界 BOSS 排行伤害。已结算的直接清除，未发奖的先退出排行和生命计算，发奖成功后再清除。保留今日伤害、次数和击杀记录。旧默认生命从一万亿修正为 120 万，保留其他自定义值。
+- 迁移 0013 将普通体力基础上限设为 2000，每满 10 级增加 200，特殊体力单独计算。定制宝石及活跃引用整体迁入 10 亿起的专用号段，普通装备和定制宝石分别使用 `sequences/item-id` 和 `sequences/sponsor-gem-id`。如外部工具缓存了宝石编号，请重新查询。
+- 管理端支持[批量导入装备和怪物、修改装备编号及删除道具](servers/docs/规则管理.md#excel-批量新增)。
+
 ## 各接入端说明
 
 - **NoneBot（`bot/nonebot/`）** 在 `.env.dev` 中将 `AVALON_API_URL` 指向后端，执行 `uv run bot.py`。使用任意支持 OneBot V11 的实现通过反向 WebSocket 连接 `ws://<HOST>:<PORT>/onebot/v11/ws`，配置与 `ONEBOT_ACCESS_TOKEN` 一致的连接凭据。后端仅应信任这台 Bot 主机实际直连时的源 IP。
@@ -90,7 +98,7 @@ curl -i "$baseUrl/health/ready"
 
 ## 接口与鉴权
 
-后端共提供 128 个 HTTP 操作和 2 条 WebSocket 连接。所有受保护请求只发送一个 `Authorization: Bearer {{botToken}}`。后端以账号角色 `user` 或 `admin` 判定权限。
+后端共提供 130 个 HTTP 操作和 2 条 WebSocket 连接。所有受保护请求只发送一个 `Authorization: Bearer {{botToken}}`。后端以账号角色 `user` 或 `admin` 判定权限。
 
 - 登录网站或从普通测试机调试管理接口时，向 `POST /api/v1/auth/login` 提交管理员账号密码。成功后从**响应头** `Authorization` 读取登录会话，取 `Bearer ` 后的内容作为 `botToken`，有效期 8 小时。
 - 只有可信直连来源可以在 `botToken` 填已核验的玩家编号。注册请求也要带此请求头。调用 `GET /api/v1/auth/me` 核对 `role`、`openid` 和 `user_id`。

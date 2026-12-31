@@ -40,9 +40,11 @@ async def error_limits(players: Any, code: str, openid: str) -> dict[str, int]:
     """出错时附带的上限数值，机器人照旧版文字显示（例如背包种类上限、堆叠上限）。"""
     if code == "kinds_full":
         return {"max_kinds": await players.max_item_kinds(openid)}
+    if code == "stamina_full":
+        player = await players.state.get_player(openid)
+        return {"stamina_cap": players.tuning.stamina_cap(player.level)} if player else {}
     names = {
         "stack_full": ("max_stack", "max_stack"),
-        "stamina_full": ("stamina_cap", "stamina_cap"),
         "week_full": ("list_limit", "market_list_limit"),
         "no_stamina": ("extra_stamina", "tower_extra_stamina"),
     }

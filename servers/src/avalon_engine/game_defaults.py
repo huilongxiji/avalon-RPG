@@ -133,7 +133,7 @@ ALL_DEFAULTS = {**BATTLE_DEFAULTS, **DEFAULTS}
 
 LABELS = {
     "stamina_per_checkin": "签到基础体力",
-    "stamina_cap": "普通体力上限",
+    "stamina_cap": "普通体力基础上限，每满 10 级增加 200 点",
     "max_item_kinds": "基础背包格数",
     "max_stack": "单格堆叠上限",
     "market_fee_percent": "市场上架手续费百分比",
@@ -311,6 +311,7 @@ def validate_settings(settings: dict) -> list[str]:
                 in (
                     "max_stack",
                     "max_item_kinds",
+                    "stamina_cap",
                     "boss_every",
                     "world_boss_top_n",
                     "enhance_cost_growth",

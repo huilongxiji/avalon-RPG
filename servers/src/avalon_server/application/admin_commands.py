@@ -54,7 +54,7 @@ class AdminCommands:
         resources = {
             "coins": (self.wallet.add_coins, self.wallet.remove_coins),
             "world_coins": (self.wallet.add_world_coins, self.wallet.remove_world_coins),
-            "stamina": (self.players.add_stamina, self.players.remove_stamina),
+            "stamina": (self.players.grant_stamina, self.players.remove_stamina),
             "exp": (self.players.add_exp, self.players.remove_exp),
             "pity": (self.players.add_pity, self.players.remove_pity),
         }
@@ -65,6 +65,9 @@ class AdminCommands:
             if amount is None or amount == 0:
                 raise GameError("bad_qty")
             result = await (add(openid, amount) if amount > 0 else remove(openid, -amount))
+            if action == "stamina" and amount > 0:
+                checked(result)
+                return {"current": result.current, "gained": result.gained, "stamina_cap": result.stamina_cap}
             if isinstance(result, tuple):
                 if not result[0]:
                     raise GameError(result[1] or "invalid")
@@ -78,12 +81,13 @@ class AdminCommands:
                 "free_runs": self.tower.tuning.value("tower_free_runs"),
             }
         if action in ("item", "items"):
-            name = self.context.item_name(int(body.name)) if body.name.isdigit() else body.name
+            name = body.name.strip()
             names = (
-                [name] if action == "item" else [self.context.item_name(i) for i in body.item_ids]
+                [self.context.item_name(int(name)) if name.isdecimal() else name]
+                if action == "item"
+                else [self.context.item_name(i) for i in body.item_ids]
             )
-            if not names or not all(names):
-                raise GameError("no_item")
+            await self.sponsor.ensure_ordinary_items(names)
             return [
                 checked(await self.bag.add_item(openid, name, positive(amount, 1)))
                 for name in names
@@ -140,8 +144,8 @@ class AdminCommands:
     async def admin_action(self, body: AdminAction) -> dict:
         if body.action == "festival":
             if body.enabled:
-                if body.name != FRAGMENT_NAME and self.context.item_by_name(body.name) is None:
-                    raise GameError("no_item")
+                if body.name != FRAGMENT_NAME:
+                    await self.sponsor.ensure_ordinary_items([body.name])
                 await self.overrides.set_festival(body.name, positive(body.quantity))
             else:
                 await self.overrides.clear_festival()

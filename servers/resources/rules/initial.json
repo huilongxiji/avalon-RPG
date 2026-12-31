@@ -11649,7 +11649,7 @@
       "sponsor": false
     },
     {
-      "id": 269,
+      "id": 1000000000,
       "name": "瑶光_",
       "slot": "gem",
       "price": 0,
@@ -11660,7 +11660,7 @@
       "sponsor": true
     },
     {
-      "id": 270,
+      "id": 1000000001,
       "name": "测试",
       "slot": "gem",
       "price": 0,
@@ -11671,7 +11671,7 @@
       "sponsor": true
     },
     {
-      "id": 271,
+      "id": 1000000002,
       "name": "测试1",
       "slot": "gem",
       "price": 0,
@@ -18423,7 +18423,7 @@
     {
       "key": "world_boss",
       "value": {
-        "hp": 1000000000000,
+        "hp": 1200000,
         "atk": 50,
         "atk_growth_pct": 5
       },
@@ -18437,7 +18437,7 @@
     {
       "key": "stamina_cap",
       "value": 2000,
-      "description": "普通体力上限"
+      "description": "普通体力基础上限，每满 10 级增加 200 点"
     },
     {
       "key": "max_item_kinds",

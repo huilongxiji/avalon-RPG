@@ -4,7 +4,9 @@ version = "0.2.0"
 description = "阿瓦隆统一后端：鉴权 API、规则、战斗引擎、游戏、统计与模拟"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "defusedxml>=0.7.1,<1",
     "fastapi>=0.115",
+    "openpyxl>=3.1.5,<4",
     "pydantic>=2.7",
     "tortoise-orm>=1.1",
     "uvicorn[standard]>=0.30",

@@ -4,6 +4,7 @@ from avalon_contracts.api.rules_admin import EditMeta, StatInfo
 from avalon_contracts.errors import GameError
 from avalon_contracts.rules.item import DAMAGE_LABELS, SLOT_LABELS
 from avalon_contracts.rules.setting import SettingDef
+from avalon_engine.battle import weapon_flags
 from avalon_engine.expr import ExprError, compile_expr
 from avalon_engine.game_defaults import ALL_DEFAULTS, BATTLE_LABELS, LABELS
 
@@ -195,12 +196,7 @@ class RuleQueryService:
             "seg": ZeroDict({"damage": float(ctx.get("hit_damage", 300)), "kind_magic": dmg_type == "magic", "chase": False}),
             "dealt": ZeroDict({"amount": float(ctx.get("hit_damage", 300)), "attack": True, "by": ZeroDict()}),
             "stack": ZeroDict({"count": 1, "adding": 1, "max": 6}),
-            "weapon": ZeroDict({
-                "physical": dmg_type == "physical",
-                "magic": dmg_type == "magic",
-                "precision": dmg_type == "precision",
-                "id": int(ctx.get("weapon_id", 0)),
-            }),
+            "weapon": ZeroDict(weapon_flags(dmg_type, ctx.get("weapon_id", ""))),
             "last": ZeroDict({"prevented": False, "count": 0, "damage": 0}),
         }
         for k, v in (ctx.get("vars") or {}).items():

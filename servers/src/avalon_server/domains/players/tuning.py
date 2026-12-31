@@ -20,6 +20,14 @@ class TuningPolicy:
         rules = self.runtime.get()
         return rules.setting(key, DEFAULTS[key]) if rules else DEFAULTS[key]
 
+    def stamina_cap(self, level: int) -> int:
+        """普通体力按当前等级计算，10、20、30 级各增加 200 点。"""
+        return int(self.value("stamina_cap")) + max(level, 0) // 10 * 200
+
+    def stamina_gain(self, level: int, current: int, amount: int) -> int:
+        """返回实际可补的普通体力。降级或调整规则不会扣除已有的超额体力。"""
+        return max(0, min(self.stamina_cap(level) - current, amount))
+
     def _fallback(self, name: str):
         if name not in self._compiled:
             definition = next((f for f in FORMULAS if f.name == name))

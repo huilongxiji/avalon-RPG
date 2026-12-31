@@ -16,6 +16,7 @@ from avalon_contracts.rules.stack import StackDef
 from avalon_contracts.rules.stat import StatDef
 from avalon_engine.data import RuleData
 from avalon_engine.ruleset import RuleSet
+from avalon_server.infrastructure.models.game import RedeemCode, ShopProduct, WarehouseItem
 from avalon_server.infrastructure.models.rules import (
     DungeonRow,
     EffectRow,
@@ -288,9 +289,48 @@ class RuleRepository:
     async def audit(self, **fields):
         return await RuleAudit.create(**fields)
 
-    async def published_props(self):
-        # 旧数据库中已归档的道具编号仍可能关联玩家资产。
+    async def protected_props(self, data: RuleData | None = None) -> dict[int, str]:
+        """只阻止仍在玩家持有、可兑换或在商城配置中的道具被删除。"""
+        reasons: dict[int, list[str]] = {}
+        for query, reason in (
+            (WarehouseItem.all(), "玩家仓库仍持有该道具"),
+            (RedeemCode.filter(used=False), "存在尚未使用的兑换码"),
+            (ShopProduct.filter(deleted=False, prop_id__not_isnull=True), "请先删除关联商城商品"),
+        ):
+            for prop_id in await query.distinct().values_list("prop_id", flat=True):
+                reasons.setdefault(prop_id, []).append(reason)
+        if data:
+            # 副本礼盒的库存和价格覆盖按 box-副本号保存，没有直接的 prop_id。
+            # 不能让同副本的下一个礼盒无意中继承这些配置。
+            configured = set(
+                await ShopProduct.filter(deleted=False, id__startswith="box-").values_list(
+                    "id", flat=True
+                )
+            )
+            boxes = {}
+            for prop in sorted(data.props, key=lambda p: p.id):
+                if prop.effect == "equip":
+                    boxes.setdefault(prop.dungeon, prop.id)
+            for dungeon in data.dungeons:
+                if f"box-{dungeon.id}" in configured and dungeon.name in boxes:
+                    reasons.setdefault(boxes[dungeon.name], []).append(
+                        "请先删除商城中的副本礼盒配置"
+                    )
+        return {key: "，".join(entries) for key, entries in reasons.items()}
+
+    async def published_props(self) -> set[int]:
+        # 发布过的编号只用于分配时防止复用，不作为禁止删除的依据。
         versions = await RuleVersion.filter(status__in=[ACTIVE, ARCHIVED]).values_list(
             "id", flat=True
         )
-        return set(await PropRow.filter(version_id__in=versions).values_list("prop_id", flat=True))
+        reserved = set(
+            await PropRow.filter(version_id__in=versions).values_list("prop_id", flat=True)
+        )
+        # 单版本实时编辑会物理移除规则行，保留删除记录中的道具编号。
+        for before in await RuleAudit.filter(action="delete_props").values_list(
+            "before", flat=True
+        ):
+            if isinstance(before, dict) and isinstance(before.get("id"), int):
+                reserved.add(before["id"])
+        reserved.update(await self.protected_props())
+        return reserved

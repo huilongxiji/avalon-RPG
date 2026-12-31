@@ -277,6 +277,7 @@ class WorldBossDamage(Model):
     )
     day = fields.DateField(db_index=True)
     damage = fields.BigIntField(default=0)
+    clear_after_settle = fields.BooleanField(default=False)  # 升级时尚未发奖的旧榜，仅参与结算
 
     class Meta:
         table = "world_boss_damage"

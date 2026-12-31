@@ -26,6 +26,7 @@ class PlayerPanel(View):
     coins: int
     world_coins: int
     stamina: int
+    stamina_cap: int = Field(description="当前等级的普通体力上限，每满 10 级增加 200 点")
     special_stamina: int
     stats: dict[str, float]
     stat_meta: list[StatInfo] = []

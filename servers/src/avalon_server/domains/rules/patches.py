@@ -154,6 +154,11 @@ def _weapon_sets(data: RuleData) -> tuple[RuleData, list[str], list[str]]:
     effects = {e.id: e for e in data.effects}
     if "qunxing_zhizi_2" not in effects or not any(s.name == "群星之子" for s in data.sets):
         raise ValueError("当前规则里没有群星之子套装或效果 qunxing_zhizi_2，补丁不适用")
+    # 历史补丁使用发布时的固定编号，不能覆盖管理端已经迁移过的武器条件。
+    weapons = {item.id: item.name for item in data.items if item.slot == "weapon"}
+    expected = ("星之子", "千星狱火矛", "星之语", "千星熔烬弓", "星之言", "千星唤龙权")
+    if any(weapons.get(i) != name for i, name in zip(_QUNXING_WEAPONS, expected, strict=True)):
+        raise ValueError("群星之子武器编号或名称已变化，不能套用旧补丁，请在管理端核对效果条件")
     changed: dict[str, dict] = {}
     for effect_id, doc in _QUNXING.items():
         if effect_id not in effects or _dump(effects[effect_id]) != _dump(EffectDef.model_validate(doc)):

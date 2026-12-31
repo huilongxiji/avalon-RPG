@@ -372,13 +372,12 @@ class PropService:
                     return ok(f"已生效，将在下次副本挑战时消耗{suffix}", 1)
                 amount = found.amount * quantity
                 if effect == "stamina":
-                    current = min(self.tuning.value("stamina_cap"), player.stamina + amount)
-                    added_stamina = current - player.stamina
+                    added_stamina = self.tuning.stamina_gain(player.level, player.stamina, amount)
                     if added_stamina <= 0:
                         raise fail("stamina_full")
-                    player.stamina = current
+                    player.stamina += added_stamina
                     await self.repository.save(player, update_fields=["stamina"])
-                    return ok(f"恢复体力 {added_stamina}，当前 {current}")
+                    return ok(f"恢复体力 {added_stamina}，当前 {player.stamina}")
                 if effect == "coins":
                     current = await self.wallet.credit_coins(openid, amount)
                     return ok(f"获得代币 {amount}，当前 {current}")

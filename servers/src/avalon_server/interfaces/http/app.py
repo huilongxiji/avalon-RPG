@@ -19,6 +19,7 @@ from avalon_server.domains.identity.repository import User
 from . import (
     accounts,
     game,
+    rule_excel,
     rules,
     shop,
     simulation,
@@ -150,7 +151,7 @@ def create_http_app(container, lifespan=None) -> FastAPI:
             <script src="https://cdn.jsdelivr.net/npm/redoc@2/bundles/redoc.standalone.js"></script>
             <script>Redoc.init({spec}, {{}}, document.getElementById('redoc'))</script></body></html>""")
 
-    for router in (accounts.router, rules.router, game.router, simulation.router,
+    for router in (accounts.router, rules.router, rule_excel.router, game.router, simulation.router,
                    statistics.router, system.router, websockets.router, sponsor_gems.router, shop.router):
         app.include_router(router)
     mount_web(app, container.settings.data_dir)

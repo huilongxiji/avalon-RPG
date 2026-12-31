@@ -12,6 +12,7 @@ from datetime import date, timedelta
 from avalon_contracts.api.game_results import Account as AccountView
 from avalon_contracts.api.game_results import AdjustResult, ExpResult, Panel, UserRow
 from avalon_server.domains.common.constants import EQUIP_SLOTS
+from avalon_server.domains.players.models import StaminaGrant
 from avalon_server.domains.players.policies import _CARD_KIND_BONUS, Ok, _bad_amount
 from avalon_server.domains.players.repositories import PlayerServiceRepository
 from avalon_server.infrastructure.models.game import Player
@@ -119,6 +120,7 @@ class PlayerService:
             mp=player.mp,
             penetration=player.penetration,
             stamina=player.stamina,
+            stamina_cap=self.tuning.stamina_cap(player.level),
             special_stamina=player.special_stamina,
             coins=int(w.coins),
             world_coins=int(w.world_coins),
@@ -142,22 +144,32 @@ class PlayerService:
                 level=p.level,
                 coins=int(coins.get(p.openid, 0)),
                 stamina=p.stamina,
+                stamina_cap=self.tuning.stamina_cap(p.level),
                 special_stamina=p.special_stamina,
             )
             for p in players
         ]
 
     async def add_stamina(self, openid: str, amount: int) -> Ok:
-        """加普通体力，最多到 2000 上限；周卡/月卡/年卡体力用 add_special_stamina。"""
+        """兼容只读取普通体力余额的调用。"""
+        grant = await self.grant_stamina(openid, amount)
+        return grant.ok, grant.error, grant.current
+
+    async def grant_stamina(self, openid: str, amount: int) -> StaminaGrant:
+        """一次读取角色并结算普通体力，返回实到数量。特殊体力不受等级上限影响。"""
         if _bad_amount(amount):
-            return (False, "bad_qty", 0)
+            return StaminaGrant(False, "bad_qty")
         async with self.uow.transaction():
             p = await self.state.get_player(openid)
             if p is None:
-                return (False, "no_user", 0)
-            p.stamina = max(p.stamina, min(self.tuning.value("stamina_cap"), p.stamina + amount))
-            await self.repository.save(p, update_fields=["stamina"])
-            return (True, None, p.stamina)
+                return StaminaGrant(False, "no_user")
+            gained = self.tuning.stamina_gain(p.level, p.stamina, amount)
+            if gained:
+                p.stamina += gained
+                await self.repository.save(p, update_fields=["stamina"])
+            return StaminaGrant(
+                True, current=p.stamina, gained=gained, stamina_cap=self.tuning.stamina_cap(p.level)
+            )
 
     async def add_special_stamina(self, openid: str, amount: int) -> Ok:
         """加特殊体力（周卡/月卡/年卡），无上限。"""
@@ -172,14 +184,14 @@ class PlayerService:
             return (True, None, p.special_stamina)
 
     async def refund_available_stamina(self, p: Player, amount: int) -> int:
-        to_normal = max(0, min(self.tuning.value("stamina_cap") - p.stamina, amount))
+        to_normal = self.tuning.stamina_gain(p.level, p.stamina, amount)
         p.stamina += to_normal
         p.special_stamina += amount - to_normal
         await self.repository.save(p, update_fields=["stamina", "special_stamina"])
         return p.stamina + p.special_stamina
 
     async def refund_stamina(self, openid: str, amount: int) -> Ok:
-        """退回体力：先回普通体力到 2000 上限，超出部分回特殊体力，总量不丢失。"""
+        """退回体力时先补满普通体力，超出部分退回特殊体力。"""
         if _bad_amount(amount):
             return (False, "bad_qty", 0)
         async with self.uow.transaction():
