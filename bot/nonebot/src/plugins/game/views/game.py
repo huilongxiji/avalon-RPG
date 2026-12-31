@@ -332,7 +332,8 @@ def render(key: str, data, ctx: Ctx) -> Reply:
         lines.extend([f'暴击：{_int(stats.get("crit", 0))}%/{_int(stats.get("crit_dmg", 0))}%',
                       f'闪避率：{_int(stats.get("dodge", 0))}%', f'免伤：{_int(stats.get("dmg_reduce", 0))}%',
                       f'伤害类型：{data["damage_label"]}', f'代币：{data["coins"]}', f'世界币：{data["world_coins"]}',
-                      f'体力：{data["stamina"]}/{data["special_stamina"]}', f'保底值：{data["pity"]}'])
+                      f'普通体力：{data["stamina"]}/{data.get("stamina_cap", "—")}',
+                      f'特殊体力：{data["special_stamina"]}', f'保底值：{data["pity"]}'])
         lines.extend(f'{label}：{item_name(data[slot], data[slot + "_enhance"])}' for slot, label in SLOT_LABELS.items())
         if data.get('set_details'):
             lines.extend(['-' * 20, '套装'])
@@ -536,7 +537,7 @@ def render(key: str, data, ctx: Ctx) -> Reply:
     if key == 'admin_users':
         if not data:
             return text('没有已注册角色')
-        return code('用户列表', [f'{n} {r["openid"]} 等级{r["level"]} 代币{r["coins"]} 体力{r["stamina"]} 特殊{r["special_stamina"]}'
+        return code('用户列表', [f'{n} {r["openid"]} 等级{r["level"]} 代币{r["coins"]} 体力{r["stamina"]}/{r.get("stamina_cap", "—")} 特殊{r["special_stamina"]}'
                                  for n, r in enumerate(data, 1)])
     if key == 'admin_action':
         return admin(data, body)
@@ -569,6 +570,8 @@ def admin_error(body: dict, error: dict, *, single: bool) -> str:
     if action in ('item', 'items', 'gem') and code_ == 'kinds_full':
         return f'背包种类已满（最多 {detail.get("max_kinds", "?")} 种）'
     if action in ('item', 'items'):
+        if code_ == 'personal':
+            return '定制宝石请使用「发放定制宝石 <@/openid> <宝石名>」单独发给指定玩家'
         if code_ == 'stack_full':
             current = f'，当前 {detail["current"]}' if single and detail.get('current') else ''
             return f'{detail.get("name") or name} 数量上限 {detail.get("max_stack", "?")} 个{current}' if single or action == 'items' \
@@ -608,6 +611,9 @@ def _admin_one(body: dict, data) -> list[str]:
                 return lines + ([f'降级 **{data["levels_lost"]}**'] if data.get('levels_lost') else [])
             return [f'删除 **{data["removed"]}**', f'现有 **{data["current"]}**']
         quantity = body['quantity']
+        if action == 'stamina' and 'stamina_cap' in data:
+            return [f'实际发放 **{data.get("gained", quantity)}**',
+                    f'当前普通体力 **{data["current"]}/{data["stamina_cap"]}**']
         if action == 'exp':
             lines = [f'发放 **{quantity}**', f'经验 **{data["current_exp"]}/{data["exp_to_next"]}**']
             if data.get('levels_gained'):
@@ -832,6 +838,8 @@ def error(key: str, code_: str, message: str, detail: dict, ctx: Ctx) -> Reply:
         if action == 'redeem_code':
             return text('没有这种道具' if code_ == 'unknown' else '兑换码生成失败，请再试一次', quote=True)
         if action == 'festival':
+            if code_ == 'personal':
+                return text(message)
             return text('节日福利不能掉落小礼盒' if body.get('name') == '小礼盒' else '没有这个物品')
         return text(message, quote=action not in ('force',))
     return text(table.get(code_) or common.get(code_) or message)
