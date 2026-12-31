@@ -128,7 +128,7 @@ class LedgerService:
         if self.current() is None:
             return
         run = data.get("battle") if key == "prop_use" else data
-        challenge = key in ("dungeon", "tower", "boss") or (key == "prop_use" and bool(run))
+        challenge = key in ("dungeon", "sweep", "tower", "boss") or (key == "prop_use" and bool(run))
         if await self.repository.player.exists(openid=owner):
             await self.emit(
                 "activity",
@@ -140,6 +140,13 @@ class LedgerService:
             return
         if key == "boss":
             await self._fight(owner, {"id": "world_boss"}, data["battle"], None)
+        elif key == "sweep":
+            dungeon_id = data["dungeon"]["id"]
+            for fight in data["fights"]:
+                monster = fight["monster"]
+                await self._fight(owner, monster, fight["battle"], dungeon_id)
+                for row in (fight["grant"] or {}).get("items", []):
+                    await self._drop(owner, row, dungeon_id, monster["id"])
         elif key == "tower":
             awards = defaultdict(deque)
             for item in (data.get("grant") or {}).get("items", []):

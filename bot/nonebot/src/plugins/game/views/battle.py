@@ -11,10 +11,13 @@ from tool.markdown import code_card
 KINDS = {'normal': '普通', 'elite': '精英', 'boss': 'BOSS', 'hidden': '隐秘'}
 
 
+def battle_outcome(battle: dict) -> str:
+    return ('胜利' if battle.get('won') else '平局' if battle.get('draw')
+            else '超过回合上限，挑战失败' if battle.get('timeout') else '战败')
+
+
 def battle_summary(battle: dict) -> str:
-    outcome = ('胜利' if battle.get('won') else '平局' if battle.get('draw')
-               else '超过回合上限，挑战失败' if battle.get('timeout') else '战败')
-    return f'{outcome}，{battle.get("rounds", 0)} 回合；生命 {_hp(battle.get("player_hp", 0), battle.get("player_max_hp"))}'
+    return f'{battle_outcome(battle)}，{battle.get("rounds", 0)} 回合；生命 {_hp(battle.get("player_hp", 0), battle.get("player_max_hp"))}'
 
 
 def _hp(current, maximum) -> str:
@@ -317,6 +320,30 @@ def dungeon_detail(run: dict) -> str:
                 rows.append('')
             rows.extend([_monster_title(step['monster']), *_rounds(step['monster']['name'], step['battle'])])
     return code_card('战报详情', rows)
+
+
+def sweep_slots(run: dict) -> dict[int, list[dict]]:
+    """同一序号的普通 Boss 与追加隐秘战共用一页，保留后端的作战顺序。"""
+    slots = defaultdict(list)
+    for fight in run['fights']:
+        slots[fight['slot']].append(fight)
+    return slots
+
+
+def sweep_detail(run: dict) -> list[str]:
+    pages = []
+    for slot, fights in sweep_slots(run).items():
+        rows = [f'{run["dungeon"]["name"]} · 清扫第 {slot} 场']
+        for fight in fights:
+            monster, battle = fight['monster'], fight['battle']
+            rows.extend(['', _monster_title(monster), *_rounds(monster['name'], battle), battle_summary(battle)])
+            if grant := fight.get('grant'):
+                rows.append(f'经验 +{grant["exp"]} · 代币 +{grant["coins"]}')
+                for item in grant.get('items', []):
+                    label = f'{item["name"]} x{item["quantity"]}'
+                    rows.append(f'自动出售 {label}，代币 +{item["payout"]}' if item.get('error') == 'sold' else f'入库 {label}')
+        pages.append(code_card('战报详情', rows))
+    return pages
 
 
 def tower_detail(data: dict) -> list[str]:

@@ -8,7 +8,7 @@ from datetime import datetime
 from tool.markdown import AtUser, BlueLink, code_card
 
 from ..reply import Button, Reply, card, code, facts, text
-from .battle import KINDS, dungeon_detail, tower_detail  # noqa: F401 -- 供流程层取战报
+from .battle import KINDS, battle_outcome, dungeon_detail, sweep_detail, sweep_slots, tower_detail  # noqa: F401 -- 供流程层取战报
 
 STAT_NAMES = {'hp': '生命', 'atk': '攻击', 'defense': '防御', 'agi': '敏捷', 'mp': '法力', 'crit': '暴击率',
               'dodge': '闪避率', 'crit_dmg': '爆伤', 'penetration': '固定穿透', 'pen_pct': '百分比穿透',
@@ -188,6 +188,29 @@ def dungeon_card(run: dict) -> str:
     for step in run.get('steps', []):
         lines.extend(_step(step))
     lines.append(f'- 保底 **{run["pity"]}/{run["threshold"]}**')
+    return '\n'.join(lines)
+
+
+def sweep_card(run: dict, prefix: str = '') -> str:
+    """仅展示后端结算的合计，逐场掉落留在对应战报中。"""
+    summary, slots = run['summary'], sweep_slots(run)
+    hidden = f'**{summary["hidden_wins"]}/{summary["hidden_fights"]}** 胜' if summary['hidden_fights'] else '未出现'
+    lines = [f'### 副本清扫 · {run["dungeon"]["name"]}', '',
+             f'- 消耗体力 **{run["stamina"]}** · 剩余 **{run["remaining"]}**',
+             f'- 普通 BOSS **{summary["wins"]}/{len(slots)}** 胜 · 隐秘 BOSS {hidden}']
+    for slot, fights in slots.items():
+        results = [f'{fight["monster"]["name"]} {battle_outcome(fight["battle"])}' for fight in fights]
+        lines.append(f'- 第 {slot} 场 ' + ' → 隐秘 '.join(results))
+    lines.append(f'- 获得经验 **{summary["exp"]}** · 战斗代币 **{summary["coins"]}**')
+    if summary['levels_gained']:
+        lines.append(f'- 升级 **+{summary["levels_gained"]}**')
+    stored = '、'.join(f'{name} x{count}' for name, count in summary['stored'].items())
+    lines.append(f'- 入库 {stored or "无"}')
+    if summary['sold']:
+        sold = '、'.join(f'{name} x{count}' for name, count in summary['sold'].items())
+        lines.append(f'- 自动出售 {sold}，另得 **{summary["sold_coins"]}** 代币')
+    lines.extend([f'- 装备保底 **{run["pity"]}**（不变）', '',
+                  f'> 发送「{prefix}战报详情 页码」查看第 1～{len(slots)} 场，隐秘战在同一页'])
     return '\n'.join(lines)
 
 
@@ -442,6 +465,12 @@ def render(key: str, data, ctx: Ctx) -> Reply:
                     f'花费{data["cost"]}{"世界币" if world else "代币"}，剩余{data["world_coins" if world else "coins"]}')
     if key == 'redeem':
         return code('兑换成功', [f'{data["name"]} x{data["detail"]}', f'仓库现有 {data["quantity"]}'])
+    if key == 'dungeons':
+        if not data:
+            return text('暂无可挑战的副本')
+        lines = [f'- {d["id"]}. {d["name"]} · 普通挑战 {d["stamina"]} 体力' for d in data]
+        return card('\n'.join(['### 副本列表', '', *lines, '', f'> 发送「{prefix}副本 编号」挑战副本',
+                               f'> 发送「{prefix}清扫 编号」消耗 200 体力挑战 4 场普通 BOSS']))
     if key == 'dungeon_guide':
         rows = [f'{data["id"]}.{data["name"]}  消耗 {data["stamina"]} 体力']
         for m in data['monsters']:
@@ -451,6 +480,8 @@ def render(key: str, data, ctx: Ctx) -> Reply:
         return code('副本图鉴', rows)
     if key == 'dungeon':
         return card(dungeon_card(data), detail_button(ctx.openid))
+    if key == 'sweep':
+        return card(sweep_card(data, prefix), detail_button(ctx.openid))
     if key == 'tower':
         return card(tower_card(data, prefix), detail_button(ctx.openid))
     if key == 'tower_pick':
@@ -773,7 +804,7 @@ def error(key: str, code_: str, message: str, detail: dict, ctx: Ctx) -> Reply:
         table = {'no_pick': f'{d.get("dungeon_id", "")} 号副本没有待选的装备，发送「{ctx.prefix}爬塔选择」查看待选',
                  'bad_index': f'没有这个序号，{d.get("dungeon_id", "")}.{d.get("dungeon_name", "")} 可选：{items}',
                  'kinds_full': kinds}
-    elif key in ('dungeon', 'dungeon_guide'):
+    elif key in ('dungeon', 'dungeon_guide', 'sweep'):
         table = {'no_dungeon': '没有这个副本', 'not_found': '没有这个副本',
                  'no_stamina': f'体力不足，需要 {d.get("stamina", 0)}，当前 {d.get("remaining", 0)}'}
     elif key == 'tower':

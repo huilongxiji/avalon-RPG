@@ -1,6 +1,6 @@
 # 统一 API 协议
 
-`servers/app.py` 启动一个 FastAPI 服务，提供 **127 个 HTTP 操作**（122 个业务操作、2 个匿名探针、3 个接口文档入口）和 **2 条 WebSocket 连接**。业务请求直接进入应用服务，服务间无需内部 HTTP 转发、内部令牌或 7901 端口。规则编辑立即生效，兼容别名见 [规则管理](规则管理.md)。
+`servers/app.py` 启动一个 FastAPI 服务，提供 **128 个 HTTP 操作**（123 个业务操作、2 个匿名探针、3 个接口文档入口）和 **2 条 WebSocket 连接**。业务请求直接进入应用服务，服务间无需内部 HTTP 转发、内部令牌或 7901 端口。规则编辑立即生效，兼容别名见 [规则管理](规则管理.md)。
 
 ## 用 Apipost 调试
 
@@ -10,7 +10,7 @@
 | --- | ---: | --- |
 | 健康检查 | 4 | 匿名探针、详细健康状态和服务列表 |
 | 后端计算 | 17 | 规则校验、表达式试算、配装计算和战斗模拟 |
-| 数据操作 | 80 | 注册、登录、个人身份、业务查询、玩家操作和规则编辑。另附两条 WebSocket 连接说明 |
+| 数据操作 | 81 | 注册、登录、个人身份、业务查询、玩家操作和规则编辑。另附两条 WebSocket 连接说明 |
 | 超管管理 | 26 | 玩家和账号管理、道具商品、装备挂单、订单、定制宝石和接口文档 |
 
 Swagger 和 ReDoc 使用相同分组，省略两个匿名探针和三个文档入口。分组只用于导航，实际权限以各接口的鉴权要求为准。例如，数据操作中的删除装备和超管管理中的查询定制宝石均要求管理员权限。
@@ -102,6 +102,41 @@ curl -i "$baseUrl/api/v1/auth/me" -H 'Authorization: Bearer apipost_test_001'
 | 当前后端进程状态 | `/system/services` | 管理员 |
 
 定制宝石创建后未归属任何玩家。向 `POST /api/v1/sponsor/gems/{name}/grant` 提交 `{"target":"玩家 openid"}` 发放 1 颗。已归属别人返回 `owned`，玩家已持有返回 `held`。修改会整体替换功能，删除会从所有背包和宝石栏移除该宝石并删除装备定义。[删除装备](装备删除.md)也会在同一事务内清理玩家持有记录和挂单。
+
+## 副本清扫
+
+`POST /api/v1/players/{openid}/dungeons/{id}/sweep` 仅允许用户或管理员操作已绑定的本人角色。先签到建角，再从 `GET /api/v1/dungeons` 选择副本编号。在群里可先发送 `/副本` 查看编号，再发送 `/清扫 4` 清扫 4 号副本。有效指令会立即扣除 200 体力，无需二次确认。
+
+在「数据操作 → 玩家写入 · 建角、签到与冒险」中选「07 副本清扫」。填写 `openid` 与 `dungeonId`，发送空 JSON 对象 `{}`。建议启用 `Idempotency-Key`，同一次清扫重试时复用原值，下一次清扫换新值。以下示例会消耗测试角色的体力。
+
+```http
+POST /api/v1/players/apipost_test_001/dungeons/4/sweep HTTP/1.1
+Host: 127.0.0.1:7900
+Authorization: Bearer apipost_test_001
+Content-Type: application/json
+Idempotency-Key: apipost-sweep-001
+
+{}
+```
+
+一次清扫共扣 **200 体力**，优先扣普通体力，不足部分扣特殊体力。整次清扫只占用一次副本冷却，无额外等级限制。后端为所选副本的每种首领至少安排一场，按首领原有权重随机补足 4 场后打乱顺序。若所有权重均为 0，剩余场次等概率抽取。每场独立满血开战，战败仍继续，获胜后结算奖励。每场主战获胜后按副本规则判定是否追加一场隐秘战。
+
+清扫不触发体力返还、连战或探寻，不增加必遇次数，不累计或消耗装备掉落保底值，并保留普通副本符咒。
+
+| 成功响应字段 | 如何验收 |
+| --- | --- |
+| `data.ok`、`data.dungeon.id`、`data.dungeon.name` | `ok=true` 表示完成清扫，允许全部战败。根据编号和名称核对目标副本 |
+| `data.stamina`、`data.remaining`、`data.pity` | 本次消耗 200、剩余可用体力、清扫后保底值。`data.dungeon.stamina` 只表示普通副本挑战的体力消耗 |
+| `data.fights[]` | 按发生顺序返回 4～8 场战斗。每条的 `slot` 为 1～4，`role=main` 的主战恰好有 4 场，`role=hidden` 的隐秘战沿用对应主战的序号 |
+| `data.fights[].monster`、`battle`、`grant` | 在主战中按 `monster.id` 核对首领覆盖。每场的 `battle.won` 表示胜负，`battle.turns` 是逐回合战报，`grant` 为奖励明细，战败时为 `null` |
+| `data.summary` 的胜负统计 | `wins` 为主战胜场数，`hidden_fights` 和 `hidden_wins` 分别为隐秘战场数和胜场数 |
+| `data.summary` 的收益统计 | `exp` 和 `coins` 为所有胜场的经验与代币奖励。`sold_coins` 单列自动出售收入。`levels_gained` 为提升等级数。`stored` 和 `sold` 按名称汇总入库与自动出售数量 |
+
+[集合](Avalon-RPG.postman_collection.json)中的成功示例选用 1 号副本「狼嚎矿洞」。该副本只有一种普通首领，主战均为白鬃头狼。第 3 场主战触发隐秘战，所以战报中有两条 `slot=3` 的记录。共消耗 200 体力，剩余 100，保底值仍为 35。
+
+体力不足返回 HTTP 400 和 `error.code=no_stamina`。其中 `error.detail.stamina` 是所需体力 200，`error.detail.remaining` 是当前可用体力。尚未建角、找不到副本或仍在冷却时，分别检查 `no_user`、`no_dungeon` 和 `cooldown`。收到 `rules_invalid` 时，请核对副本中普通首领种类是否为 1～4 种。
+
+结算失败返回 HTTP 503 和 `unavailable`，本次清扫事务回滚。主战分配、隐秘判定和各项加成见 [清扫与爬塔的执行方式](架构与迁移范围.md#清扫与爬塔的执行方式)。
 
 ## 系统商城、装备市场与订单
 

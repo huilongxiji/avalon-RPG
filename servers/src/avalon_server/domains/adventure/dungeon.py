@@ -15,13 +15,15 @@ if TYPE_CHECKING:
     from avalon_server.domains.players.state import PlayerState
     from avalon_server.domains.players.tuning import TuningPolicy
     from avalon_server.infrastructure.unit_of_work import CoreUnitOfWork
+from collections import Counter
 from dataclasses import replace
 from typing import Any
 
 from avalon_contracts.api.game_results import DropGrant, DungeonRewardResult
+from avalon_contracts.errors import GameError
 from avalon_contracts.rules.monster import DungeonDef, MonsterDef
 from avalon_engine.battle import FighterSpec, build_monster, fight
-from avalon_server.domains.adventure.models import DungeonRun
+from avalon_server.domains.adventure.models import DungeonRun, SweepEncounter
 from avalon_server.domains.adventure.policies import (
     _gem_pct,
     apply_percent,
@@ -31,6 +33,33 @@ from avalon_server.domains.adventure.policies import (
 )
 from avalon_server.domains.common.constants import DUNGEON_CHARM_EFFECTS
 from avalon_server.domains.inventory.policies import FRAGMENT_NAME
+
+SWEEP_STAMINA = 200
+
+
+def _sweep_summary(fights: list[SweepEncounter]) -> dict[str, Any]:
+    grants = [f.grant for f in fights if f.grant is not None]
+    stored: Counter[str] = Counter()
+    sold: Counter[str] = Counter()
+    sold_coins = 0
+    for grant in grants:
+        for item in grant.items:
+            if item.error == "sold":
+                sold[item.name] += item.quantity
+                sold_coins += item.payout
+            else:
+                stored[item.name] += item.quantity
+    return {
+        "wins": sum(f.battle.won for f in fights if f.role == "main"),
+        "hidden_fights": sum(f.role == "hidden" for f in fights),
+        "hidden_wins": sum(f.battle.won for f in fights if f.role == "hidden"),
+        "exp": sum(g.exp for g in grants),
+        "coins": sum(g.coins for g in grants),
+        "sold_coins": sold_coins,
+        "levels_gained": sum(g.levels_gained for g in grants),
+        "stored": dict(stored),
+        "sold": dict(sold),
+    }
 
 
 class DungeonService:
@@ -207,6 +236,84 @@ class DungeonService:
 
     def _monster_spec(self, m: MonsterDef) -> FighterSpec:
         return build_monster(self.context.rules(), m)
+
+    async def sweep(self, openid: str, dungeon_id: int) -> dict[str, Any]:
+        """一次扣费、一次冷却。清扫不进入普通挑战的遇怪、符咒、保底和连战流程。"""
+        async with self.uow.transaction():
+            dungeon = self.catalog.dungeon(dungeon_id)
+            if dungeon is None:
+                raise GameError("no_dungeon")
+            player = await self.state.get_player(openid)
+            if player is None:
+                raise GameError("no_user")
+            wait = await self.cooldown_left(openid)
+            if wait:
+                raise GameError("cooldown", cooldown_left=wait)
+            plan = self.catalog.sweep_bosses(dungeon)
+            spent, error, remaining = await self.players.spend_available_stamina(player, SWEEP_STAMINA)
+            if not spent:
+                raise GameError(
+                    error or "no_stamina", stamina=SWEEP_STAMINA,
+                    extra_stamina=SWEEP_STAMINA, remaining=remaining,
+                )
+            self.occupy(openid)
+            fights = await self._sweep_fights(openid, dungeon, plan, player.level)
+            return {
+                "ok": True,
+                "dungeon": dungeon,
+                "stamina": SWEEP_STAMINA,
+                "remaining": remaining,
+                "pity": await self.players.get_pity(openid),
+                "fights": fights,
+                "summary": _sweep_summary(fights),
+            }
+
+    async def _sweep_fights(
+        self, openid: str, dungeon: DungeonDef, plan: list[MonsterDef], level: int
+    ) -> list[SweepEncounter]:
+        """同一入场面板，每场独立开战；主战获胜后才有一次隐秘判定。"""
+        gem = await self.sponsor.equipped_gem(openid)
+        spec = await self.panel.battle_spec(openid, bless_level=2 if gem and gem.bless else 0)
+        if spec is None:
+            raise GameError("no_user")
+        item_exp, gear_drop = self.panel.item_bonuses(await self.panel.worn_items(openid))
+        item_exp += await self.props.shop_exp_pct(openid)
+        year = await self.sponsor.year_card_active(openid)
+        if year:
+            item_exp += self.tuning.value("year_exp_bonus_pct")
+            gear_drop += self.tuning.value("year_equipment_drop_pct")
+        year_coin = self.tuning.value("year_coin_bonus_pct") if year else 0
+        special_drop = self.gem_drop(gem)
+        pinned = self.overrides.boss_hidden_forced(openid)
+        rules, rng = self.context.rules(), self.context.game_rng()
+
+        async def run(slot: int, monster: MonsterDef, *, hidden: bool) -> SweepEncounter:
+            battle = fight(rules, spec, self._monster_spec(monster), rng=rng)
+            grant = None
+            if battle.won:
+                mark = self.panel.kill_mark_pct(spec, battle.foe_stacks, battle.won)
+                # 隐秘战使用基础掉率。两种战斗均不触发保底必掉。
+                loot = self.catalog.roll_loot(monster) if hidden else self.catalog.roll_loot(
+                    monster, special_bonus=special_drop, gear_bonus=gear_drop, mark_bonus=mark
+                )
+                grant = await self.settle(
+                    openid, monster, loot, self.catalog.roll_prop_loot(monster), gem,
+                    exp_bonus=item_exp + mark + self.bless_exp_pct(gem, level, monster.level),
+                    coin_bonus=year_coin + mark,
+                )
+                if grant is None or not grant.ok or any(not item.ok for item in grant.items):
+                    raise GameError("unavailable", "清扫奖励结算失败", slot=slot)
+            return SweepEncounter(slot, "hidden" if hidden else "main", monster, battle, grant)
+
+        fights: list[SweepEncounter] = []
+        for slot, boss in enumerate(plan, 1):
+            main = await run(slot, boss, hidden=False)
+            fights.append(main)
+            if main.battle.won:
+                hidden = self.catalog.roll_hidden(dungeon, certain=pinned, hidden_bonus=special_drop)
+                if hidden is not None:
+                    fights.append(await run(slot, hidden, hidden=True))
+        return fights
 
     async def challenge(
         self, openid: str, dungeon_id: int, forced_monster: MonsterDef | None = None

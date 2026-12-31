@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..rules.item import ItemDef
 from ..rules.monster import DungeonDef, MonsterDef
@@ -155,6 +155,9 @@ class CombatTurn(View):
     side: str
     damage: int
     total: int
+    crit: bool = Field(default=False, description="本次出手是否暴击")
+    dodged: bool = Field(default=False, description="本次攻击是否被闪避")
+    absorbed: int = Field(default=0, description="护盾吸收的伤害")
     player_hp: int
     monster_hp: int
     parts: list[tuple[str, int]]
@@ -191,6 +194,10 @@ class CombatResult(View):
     turns: list[CombatTurn]
     notes: list[str]
     carry: dict[str, Any]
+    player_crits: int = Field(default=0, description="玩家暴击次数")
+    player_dodges: int = Field(default=0, description="玩家闪避次数")
+    monster_dodges: int = Field(default=0, description="怪物闪避次数")
+    foe_stacks: dict[str, int] = Field(default_factory=dict, description="战斗结束时怪物的效果层数")
     triggered: dict[str, int]
     notes_timeline: list[CombatNote] = []
     start_effects: list[tuple[str, str]] = []  # 战斗开始时生效的效果：(哪一方, 效果名)
@@ -206,6 +213,36 @@ class DungeonRun(View):
     threshold: int
     # 每步 kind 不同（遇怪、连战、发奖、保底），保留结构化扩展字段。
     steps: list[dict[str, Any]]
+
+
+class SweepFight(BaseModel):
+    slot: int = Field(ge=1, le=4, description="主战序号，追加的隐秘战沿用同一序号")
+    role: Literal["main", "hidden"] = Field(description="main 为普通 Boss，hidden 为隐秘 Boss")
+    monster: MonsterDef
+    battle: CombatResult
+    grant: result.DungeonRewardResult | None = Field(description="本场发奖明细，未获胜时为 null")
+
+
+class SweepSummary(BaseModel):
+    wins: int = Field(ge=0, le=4, description="四场普通 Boss 战中获胜的场数")
+    hidden_fights: int = Field(ge=0, le=4, description="额外触发的隐秘战场数")
+    hidden_wins: int = Field(ge=0, le=4, description="隐秘战获胜的场数")
+    exp: int = Field(description="本次清扫所有胜场的经验合计")
+    coins: int = Field(description="所有胜场的代币奖励，不含自动出售所得")
+    sold_coins: int = Field(description="背包放不下的装备自动出售所得代币")
+    levels_gained: int = Field(description="清扫期间提升的等级数")
+    stored: dict[str, int] = Field(description="按名称汇总实际入库的装备与道具数量")
+    sold: dict[str, int] = Field(description="按名称汇总自动出售的装备数量")
+
+
+class SweepRun(BaseModel):
+    ok: bool = Field(description="清扫已完成，具体胜负见各场战报")
+    dungeon: DungeonDef
+    stamina: Literal[200] = Field(description="一次性扣除的体力")
+    remaining: int = Field(description="剩余普通与特殊体力之和")
+    pity: int = Field(description="原有装备保底值，清扫期间保持不变")
+    fights: list[SweepFight] = Field(min_length=4, max_length=8, description="按实际发生顺序列出所有战斗")
+    summary: SweepSummary
 
 
 class TowerFight(View):
@@ -366,7 +403,7 @@ RESPONSES = {
     'sell': result.SellResult, 'sell_many': result.BatchSellResult, 'decompose': result.DecomposeResult,
     'craft': CraftView, 'expand': result.BagExpandResult, 'warehouse': list[result.WarehouseRow],
     'prop_use': PropUse, 'prop_craft': result.PropResult, 'redeem': result.PropResult,
-    'shop_buy': ShopPurchase, 'dungeon': DungeonRun,
+    'shop_buy': ShopPurchase, 'dungeon': DungeonRun, 'sweep': SweepRun,
     'tower_status': TowerStatus, 'tower': TowerRun, 'tower_pick': TowerPickView, 'boss_status': BossStatus, 'boss': BossRun,
     'rank': list[RankRow] | RankView, 'market': list[result.MarketListingView] | MarketView, 'market_detail': MarketDetail,
     'listing': result.MarketOpResult, 'buy': result.MarketOpResult, 'cancel': result.MarketOpResult,

@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from avalon_contracts.api.game_results import DungeonRewardResult, WorldBossResult
-from avalon_contracts.rules.monster import DungeonDef
+from avalon_contracts.rules.monster import DungeonDef, MonsterDef
 from avalon_engine.battle import BattleResult
 from avalon_engine.ruleset import RuleSet
 
@@ -20,6 +20,15 @@ class DungeonRun:
     pity: int = 0
     threshold: int = 0
     steps: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class SweepEncounter:
+    slot: int
+    role: Literal["main", "hidden"]
+    monster: MonsterDef
+    battle: BattleResult
+    grant: DungeonRewardResult | None
 
 
 class DropIndex:

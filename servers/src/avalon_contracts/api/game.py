@@ -154,6 +154,7 @@ OPERATIONS = (
     Operation("redeem", "POST", "/players/{openid}/props/redeem", "兑换码", Redeem),
     Operation("shop_buy", "POST", "/players/{openid}/shop/buy", "商城购买", ShopBuy),
     Operation("dungeon", "POST", "/players/{openid}/dungeons/{id}/challenge", "副本挑战", Empty),
+    Operation("sweep", "POST", "/players/{openid}/dungeons/{id}/sweep", "副本清扫（消耗 200 体力）", Empty),
     Operation("tower_status", "GET", "/players/{openid}/tower", "爬塔次数和费用"),
     Operation("tower", "POST", "/players/{openid}/tower", "爬塔", Tower),
     Operation("tower_pick", "POST", "/players/{openid}/tower/pick", "爬塔选装备", TowerPick),

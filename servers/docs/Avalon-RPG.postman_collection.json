@@ -3,7 +3,7 @@
     "name": "Avalon RPG · 后端接口测试",
     "_postman_id": "43382c85-78eb-5f6e-a116-481d3044100c",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "## 快速检查\n\n导入集合和一个配套环境，选中环境后运行「健康检查」下的「连通性检查 · 匿名只读」。两个请求均应返回 HTTP 200 和 ok=true。ready 返回 503 时可登录后查看详细健康状态。\n\n本地 baseUrl 为 http://127.0.0.1:7900。服务器环境的 192.0.2.1 仅为示例，请改为实际地址，含协议和端口，不带 /api/v1 或末尾斜杠。公网请使用 HTTPS。请勿在正式库批量运行整个集合。密码和登录会话只填私有环境的本地值，请勿导出或公开。\n\n## 身份与权限\n\n受保护的请求统一使用 Authorization: Bearer {{botToken}}。botToken 只填值，省略 Bearer 前缀。每次切换身份后运行「当前账号与权限」核对 data.user.role、openid 和 user_id。\n\n1. 玩家请求只接受可信事件来源直连。AVALON_IDENTITY_SOURCES 默认包含 127.0.0.1 和 ::1。经代理转发或带 Origin、Sec-Fetch-Site 等浏览器来源头的请求不能声明事件身份。\n2. 在可信测试机上将 openid 设为当前发言者的 user_openid，事件缺少该值时使用 user_id。botToken 填同一编号，特殊字符按 UTF-8 做百分号编码。首次登记还可填 userId，若事件没有平台账号，删除请求体的 user_id 字段。已登记玩家直接调用本人接口。\n3. 玩家登记成功后脚本保存返回的 openid 和编码后的 botToken。新玩家可依次同步资料、签到、查看面板。玩家操作仅限自己的角色。管理员管理指定目标请使用管理接口。\n4. 网站仅允许管理员登录。填写 webUsername 和 webPassword，运行「管理员登录」。脚本从响应头 Authorization 提取 session. 开头的值写入 botToken，保留目标 openid。脚本不可用时请手动复制去掉 Bearer 前缀后的值。会话有效期 8 小时。\n5. 提交模拟后脚本从 data.id 或 data.job.id 取得 jobId。任务状态变为 finished 后可读取报告。\n\n## 商城与装备市场\n\n系统道具和礼盒通过 /api/v1/shop 查看，玩家只能寄售持有的装备。/api/v1/market 展示在售玩家及系统装备，mine=true 仅查看自己的挂单，含暂停项。管理员在「商城管理」中分别管理商品与装备挂单，统一查询订单。写入前请核对目标变量。\n\n## 响应与排错\n\n成功查看 ok=true 和 data。失败查看 error.code、error.message 和 error.detail。401 表示身份无效或登录已过期，403 表示无权操作，409 表示冲突，422 表示参数校验失败，429 表示限流。请逐项确认测试库的库存和余额。\n\n## WebSocket\n\n本集合共 127 个 HTTP 操作。WebSocket 请另建请求，将 http/https 换为 ws/wss，握手时发送 Authorization: Bearer {{botToken}}。管理员可订阅 /ws/live，用户和管理员均可订阅本人任务的 /ws/sim/{job_id}。请勿将凭据拼到地址中。"
+    "description": "## 快速检查\n\n导入集合和一个配套环境，选中环境后运行「健康检查」下的「连通性检查 · 匿名只读」。两个请求均应返回 HTTP 200 和 ok=true。ready 返回 503 时可登录后查看详细健康状态。\n\n本地 baseUrl 为 http://127.0.0.1:7900。服务器环境的 192.0.2.1 仅为示例，请改为实际地址，含协议和端口，不带 /api/v1 或末尾斜杠。公网请使用 HTTPS。请勿在正式库批量运行整个集合。密码和登录会话只填私有环境的本地值，请勿导出或公开。\n\n## 身份与权限\n\n受保护的请求统一使用 Authorization: Bearer {{botToken}}。botToken 只填值，省略 Bearer 前缀。每次切换身份后运行「当前账号与权限」核对 data.user.role、openid 和 user_id。\n\n1. 玩家请求只接受可信事件来源直连。AVALON_IDENTITY_SOURCES 默认包含 127.0.0.1 和 ::1。经代理转发或带 Origin、Sec-Fetch-Site 等浏览器来源头的请求不能声明事件身份。\n2. 在可信测试机上将 openid 设为当前发言者的 user_openid，事件缺少该值时使用 user_id。botToken 填同一编号，特殊字符按 UTF-8 做百分号编码。首次登记还可填 userId，若事件没有平台账号，删除请求体的 user_id 字段。已登记玩家直接调用本人接口。\n3. 玩家登记成功后脚本保存返回的 openid 和编码后的 botToken。新玩家可依次同步资料、签到、查看面板。玩家操作仅限自己的角色。管理员管理指定目标请使用管理接口。\n4. 网站仅允许管理员登录。填写 webUsername 和 webPassword，运行「管理员登录」。脚本从响应头 Authorization 提取 session. 开头的值写入 botToken，保留目标 openid。脚本不可用时请手动复制去掉 Bearer 前缀后的值。会话有效期 8 小时。\n5. 提交模拟后脚本从 data.id 或 data.job.id 取得 jobId。任务状态变为 finished 后可读取报告。\n\n## 商城与装备市场\n\n系统道具和礼盒通过 /api/v1/shop 查看，玩家只能寄售持有的装备。/api/v1/market 展示在售玩家及系统装备，mine=true 仅查看自己的挂单，含暂停项。管理员在「商城管理」中分别管理商品与装备挂单，统一查询订单。写入前请核对目标变量。\n\n## 响应与排错\n\n成功查看 ok=true 和 data。失败查看 error.code、error.message 和 error.detail。401 表示身份无效或登录已过期，403 表示无权操作，409 表示冲突，422 表示参数校验失败，429 表示限流。请逐项确认测试库的库存和余额。\n\n## WebSocket\n\n本集合共 128 个 HTTP 操作。WebSocket 请另建请求，将 http/https 换为 ws/wss，握手时发送 Authorization: Bearer {{botToken}}。管理员可订阅 /ws/live，用户和管理员均可订阅本人任务的 /ws/sim/{job_id}。请勿将凭据拼到地址中。"
   },
   "item": [
     {
@@ -2964,6 +2964,179 @@
                 }
               },
               "response": []
+            },
+            {
+              "name": "【写入】副本清扫",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{botToken}}",
+                    "type": "text",
+                    "description": "可信事件发言者编号（特殊字符按 UTF-8 百分号编码）或管理员登录会话，变量中省略 Bearer 前缀。"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "apipost-sweep-001",
+                    "type": "text",
+                    "description": "可选。测试重试时启用，同一次重试沿用原值，新的操作必须换值。",
+                    "disabled": true
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/players/{{openid}}/dungeons/{{dungeonId}}/sweep",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "players",
+                    "{{openid}}",
+                    "dungeons",
+                    "{{dungeonId}}",
+                    "sweep"
+                  ]
+                },
+                "description": "**用户或管理员，须绑定本人玩家身份** · `POST /api/v1/players/{openid}/dungeons/{id}/sweep`\n\n先签到建角，填写 `openid` 与 `dungeonId`，发送空 JSON 对象 `{}`。请在测试库中执行。一次清扫共扣 200 体力，优先使用普通体力，不足部分扣特殊体力。只占用一次副本冷却，无额外等级限制。\n\n清扫安排 4 场首领主战。每种首领至少出现一次，剩余场次按原权重随机补足，最后打乱顺序。每场满血开战，失败仍继续。主战获胜后按规则判定隐秘战。清扫不触发体力返还、连战或探寻，不推进必遇计数，保留装备掉落保底值和普通副本符咒。\n\n`data.stamina` 为清扫消耗量，`data.dungeon.stamina` 仅表示普通挑战的体力消耗，`remaining` 为剩余可用体力，`pity` 为保底值。逐场查看 `data.fights` 中的 `slot`（1～4）、`role`（main 主战、hidden 隐秘战）、`monster`、`battle.won`、`grant`（战败为 null）。`data.summary` 汇总主战胜场、隐秘战场数和胜场、经验与代币。\n\n体力不足返回 HTTP 400 和 `no_stamina`，`error.detail.stamina` 为 200，`error.detail.remaining` 为当前可用体力。\n\n操作键 `sweep`。建议启用 `Idempotency-Key`，同一次清扫重试时复用原值，下一次清扫换新值。当前仅提供后端接口。",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": [
+                {
+                  "name": "清扫完成，4 场主战和 1 场隐秘战",
+                  "originalRequest": {
+                    "method": "POST",
+                    "header": [
+                      {
+                        "key": "Authorization",
+                        "value": "Bearer {{botToken}}",
+                        "type": "text",
+                        "description": "可信事件发言者编号（特殊字符按 UTF-8 百分号编码）或管理员登录会话，变量中省略 Bearer 前缀。"
+                      },
+                      {
+                        "key": "Idempotency-Key",
+                        "value": "apipost-sweep-001",
+                        "type": "text",
+                        "description": "可选。测试重试时启用，同一次重试沿用原值，新的操作必须换值。",
+                        "disabled": true
+                      },
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json",
+                        "type": "text"
+                      }
+                    ],
+                    "url": {
+                      "raw": "{{baseUrl}}/api/v1/players/{{openid}}/dungeons/{{dungeonId}}/sweep",
+                      "host": [
+                        "{{baseUrl}}"
+                      ],
+                      "path": [
+                        "api",
+                        "v1",
+                        "players",
+                        "{{openid}}",
+                        "dungeons",
+                        "{{dungeonId}}",
+                        "sweep"
+                      ]
+                    },
+                    "description": "**用户或管理员，须绑定本人玩家身份** · `POST /api/v1/players/{openid}/dungeons/{id}/sweep`\n\n先签到建角，填写 `openid` 与 `dungeonId`，发送空 JSON 对象 `{}`。请在测试库中执行。一次清扫共扣 200 体力，优先使用普通体力，不足部分扣特殊体力。只占用一次副本冷却，无额外等级限制。\n\n清扫安排 4 场首领主战。每种首领至少出现一次，剩余场次按原权重随机补足，最后打乱顺序。每场满血开战，失败仍继续。主战获胜后按规则判定隐秘战。清扫不触发体力返还、连战或探寻，不推进必遇计数，保留装备掉落保底值和普通副本符咒。\n\n`data.stamina` 为清扫消耗量，`data.dungeon.stamina` 仅表示普通挑战的体力消耗，`remaining` 为剩余可用体力，`pity` 为保底值。逐场查看 `data.fights` 中的 `slot`（1～4）、`role`（main 主战、hidden 隐秘战）、`monster`、`battle.won`、`grant`（战败为 null）。`data.summary` 汇总主战胜场、隐秘战场数和胜场、经验与代币。\n\n体力不足返回 HTTP 400 和 `no_stamina`，`error.detail.stamina` 为 200，`error.detail.remaining` 为当前可用体力。\n\n操作键 `sweep`。建议启用 `Idempotency-Key`，同一次清扫重试时复用原值，下一次清扫换新值。当前仅提供后端接口。",
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    }
+                  },
+                  "status": "OK",
+                  "code": 200,
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"ok\": true,\n  \"data\": {\n    \"ok\": true,\n    \"dungeon\": {\n      \"id\": 1,\n      \"name\": \"狼嚎矿洞\",\n      \"stamina\": 5,\n      \"hidden_id\": \"core_devourer\",\n      \"hidden_rate\": 10,\n      \"encounters\": [\n        {\n          \"monster_id\": \"mine_wolf\",\n          \"weight\": 175\n        },\n        {\n          \"monster_id\": \"cave_bat\",\n          \"weight\": 175\n        },\n        {\n          \"monster_id\": \"mutant_wolf\",\n          \"weight\": 175\n        },\n        {\n          \"monster_id\": \"crystal_spider\",\n          \"weight\": 175\n        },\n        {\n          \"monster_id\": \"hungry_miner\",\n          \"weight\": 200\n        },\n        {\n          \"monster_id\": \"white_mane\",\n          \"weight\": 100\n        }\n      ]\n    },\n    \"stamina\": 200,\n    \"remaining\": 100,\n    \"pity\": 35,\n    \"fights\": [\n      {\n        \"slot\": 1,\n        \"role\": \"main\",\n        \"monster\": {\n          \"id\": \"white_mane\",\n          \"name\": \"白鬃头狼\",\n          \"kind\": \"boss\",\n          \"level\": 6,\n          \"no\": 5,\n          \"stats\": {\n            \"hp\": 135.0,\n            \"atk\": 14.0,\n            \"defense\": 7.0,\n            \"agi\": 8.0,\n            \"magic_resist\": 8.0\n          },\n          \"coins\": 150,\n          \"exp\": 120,\n          \"rewards\": [\n            {\n              \"name\": \"狼王利刃\",\n              \"chance\": 3.0\n            },\n            {\n              \"name\": \"白鬃狼铠\",\n              \"chance\": 3.0\n            },\n            {\n              \"name\": \"矿脉护腕\",\n              \"chance\": 2.0\n            },\n            {\n              \"name\": \"狼心坠\",\n              \"chance\": 2.0\n            }\n          ],\n          \"prop_rewards\": [],\n          \"info_rewards\": [\n            \"狼王利刃\",\n            \"白鬃狼铠\",\n            \"矿脉护腕\",\n            \"狼心坠\"\n          ],\n          \"effects\": []\n        },\n        \"battle\": {\n          \"won\": true,\n          \"draw\": false,\n          \"timeout\": false,\n          \"rounds\": 1,\n          \"player_first\": true,\n          \"player_hp\": 15000,\n          \"monster_hp\": 0,\n          \"player_max_hp\": 15000,\n          \"monster_max_hp\": 135,\n          \"turns\": [\n            {\n              \"round_no\": 1,\n              \"side\": \"player\",\n              \"damage\": 4672,\n              \"total\": 4672,\n              \"player_hp\": 15000,\n              \"monster_hp\": 0,\n              \"parts\": [],\n              \"notes\": [],\n              \"hits\": [],\n              \"extras\": [],\n              \"true_damage\": 0,\n              \"chases\": [],\n              \"effects\": [],\n              \"events\": [],\n              \"player_shield\": 0,\n              \"monster_shield\": 0,\n              \"attack_by\": \"\",\n              \"crit\": false,\n              \"dodged\": false,\n              \"absorbed\": 0\n            }\n          ],\n          \"notes\": [],\n          \"carry\": {\n            \"vars\": {},\n            \"once_run\": []\n          },\n          \"triggered\": {\n            \"开场护盾\": 2\n          },\n          \"notes_timeline\": [],\n          \"start_effects\": [\n            [\n              \"player\",\n              \"开场护盾\"\n            ],\n            [\n              \"monster\",\n              \"开场护盾\"\n            ]\n          ],\n          \"events\": [],\n          \"player_crits\": 0,\n          \"player_dodges\": 0,\n          \"monster_dodges\": 0,\n          \"foe_stacks\": {}\n        },\n        \"grant\": {\n          \"ok\": true,\n          \"error\": null,\n          \"exp\": 120,\n          \"coins\": 150,\n          \"coin_balance\": 150,\n          \"levels_gained\": 0,\n          \"level\": 35,\n          \"current_exp\": 120,\n          \"exp_to_next\": 41455,\n          \"items\": []\n        }\n      },\n      {\n        \"slot\": 2,\n        \"role\": \"main\",\n        \"monster\": {\n          \"id\": \"white_mane\",\n          \"name\": \"白鬃头狼\",\n          \"kind\": \"boss\",\n          \"level\": 6,\n          \"no\": 5,\n          \"stats\": {\n            \"hp\": 135.0,\n            \"atk\": 14.0,\n            \"defense\": 7.0,\n            \"agi\": 8.0,\n            \"magic_resist\": 8.0\n          },\n          \"coins\": 150,\n          \"exp\": 120,\n          \"rewards\": [\n            {\n              \"name\": \"狼王利刃\",\n              \"chance\": 3.0\n            },\n            {\n              \"name\": \"白鬃狼铠\",\n              \"chance\": 3.0\n            },\n            {\n              \"name\": \"矿脉护腕\",\n              \"chance\": 2.0\n            },\n            {\n              \"name\": \"狼心坠\",\n              \"chance\": 2.0\n            }\n          ],\n          \"prop_rewards\": [],\n          \"info_rewards\": [\n            \"狼王利刃\",\n            \"白鬃狼铠\",\n            \"矿脉护腕\",\n            \"狼心坠\"\n          ],\n          \"effects\": []\n        },\n        \"battle\": {\n          \"won\": true,\n          \"draw\": false,\n          \"timeout\": false,\n          \"rounds\": 1,\n          \"player_first\": true,\n          \"player_hp\": 15000,\n          \"monster_hp\": 0,\n          \"player_max_hp\": 15000,\n          \"monster_max_hp\": 135,\n          \"turns\": [\n            {\n              \"round_no\": 1,\n              \"side\": \"player\",\n              \"damage\": 4672,\n              \"total\": 4672,\n              \"player_hp\": 15000,\n              \"monster_hp\": 0,\n              \"parts\": [],\n              \"notes\": [],\n              \"hits\": [],\n              \"extras\": [],\n              \"true_damage\": 0,\n              \"chases\": [],\n              \"effects\": [],\n              \"events\": [],\n              \"player_shield\": 0,\n              \"monster_shield\": 0,\n              \"attack_by\": \"\",\n              \"crit\": false,\n              \"dodged\": false,\n              \"absorbed\": 0\n            }\n          ],\n          \"notes\": [],\n          \"carry\": {\n            \"vars\": {},\n            \"once_run\": []\n          },\n          \"triggered\": {\n            \"开场护盾\": 2\n          },\n          \"notes_timeline\": [],\n          \"start_effects\": [\n            [\n              \"player\",\n              \"开场护盾\"\n            ],\n            [\n              \"monster\",\n              \"开场护盾\"\n            ]\n          ],\n          \"events\": [],\n          \"player_crits\": 0,\n          \"player_dodges\": 0,\n          \"monster_dodges\": 0,\n          \"foe_stacks\": {}\n        },\n        \"grant\": {\n          \"ok\": true,\n          \"error\": null,\n          \"exp\": 120,\n          \"coins\": 150,\n          \"coin_balance\": 300,\n          \"levels_gained\": 0,\n          \"level\": 35,\n          \"current_exp\": 240,\n          \"exp_to_next\": 41455,\n          \"items\": [\n            {\n              \"name\": \"狼王利刃\",\n              \"quantity\": 1,\n              \"ok\": true,\n              \"error\": null,\n              \"current\": 0,\n              \"payout\": 0\n            }\n          ]\n        }\n      },\n      {\n        \"slot\": 3,\n        \"role\": \"main\",\n        \"monster\": {\n          \"id\": \"white_mane\",\n          \"name\": \"白鬃头狼\",\n          \"kind\": \"boss\",\n          \"level\": 6,\n          \"no\": 5,\n          \"stats\": {\n            \"hp\": 135.0,\n            \"atk\": 14.0,\n            \"defense\": 7.0,\n            \"agi\": 8.0,\n            \"magic_resist\": 8.0\n          },\n          \"coins\": 150,\n          \"exp\": 120,\n          \"rewards\": [\n            {\n              \"name\": \"狼王利刃\",\n              \"chance\": 3.0\n            },\n            {\n              \"name\": \"白鬃狼铠\",\n              \"chance\": 3.0\n            },\n            {\n              \"name\": \"矿脉护腕\",\n              \"chance\": 2.0\n            },\n            {\n              \"name\": \"狼心坠\",\n              \"chance\": 2.0\n            }\n          ],\n          \"prop_rewards\": [],\n          \"info_rewards\": [\n            \"狼王利刃\",\n            \"白鬃狼铠\",\n            \"矿脉护腕\",\n            \"狼心坠\"\n          ],\n          \"effects\": []\n        },\n        \"battle\": {\n          \"won\": true,\n          \"draw\": false,\n          \"timeout\": false,\n          \"rounds\": 1,\n          \"player_first\": true,\n          \"player_hp\": 15000,\n          \"monster_hp\": 0,\n          \"player_max_hp\": 15000,\n          \"monster_max_hp\": 135,\n          \"turns\": [\n            {\n              \"round_no\": 1,\n              \"side\": \"player\",\n              \"damage\": 4672,\n              \"total\": 4672,\n              \"player_hp\": 15000,\n              \"monster_hp\": 0,\n              \"parts\": [],\n              \"notes\": [],\n              \"hits\": [],\n              \"extras\": [],\n              \"true_damage\": 0,\n              \"chases\": [],\n              \"effects\": [],\n              \"events\": [],\n              \"player_shield\": 0,\n              \"monster_shield\": 0,\n              \"attack_by\": \"\",\n              \"crit\": false,\n              \"dodged\": false,\n              \"absorbed\": 0\n            }\n          ],\n          \"notes\": [],\n          \"carry\": {\n            \"vars\": {},\n            \"once_run\": []\n          },\n          \"triggered\": {\n            \"开场护盾\": 2\n          },\n          \"notes_timeline\": [],\n          \"start_effects\": [\n            [\n              \"player\",\n              \"开场护盾\"\n            ],\n            [\n              \"monster\",\n              \"开场护盾\"\n            ]\n          ],\n          \"events\": [],\n          \"player_crits\": 0,\n          \"player_dodges\": 0,\n          \"monster_dodges\": 0,\n          \"foe_stacks\": {}\n        },\n        \"grant\": {\n          \"ok\": true,\n          \"error\": null,\n          \"exp\": 120,\n          \"coins\": 150,\n          \"coin_balance\": 450,\n          \"levels_gained\": 0,\n          \"level\": 35,\n          \"current_exp\": 360,\n          \"exp_to_next\": 41455,\n          \"items\": []\n        }\n      },\n      {\n        \"slot\": 3,\n        \"role\": \"hidden\",\n        \"monster\": {\n          \"id\": \"core_devourer\",\n          \"name\": \"岩心吞噬者\",\n          \"kind\": \"hidden\",\n          \"level\": 10,\n          \"no\": 6,\n          \"stats\": {\n            \"hp\": 210.0,\n            \"atk\": 22.0,\n            \"defense\": 30.0,\n            \"agi\": 2.0,\n            \"magic_resist\": 9.0\n          },\n          \"coins\": 250,\n          \"exp\": 250,\n          \"rewards\": [\n            {\n              \"name\": \"岩心\",\n              \"chance\": 40.0\n            }\n          ],\n          \"prop_rewards\": [],\n          \"info_rewards\": [\n            \"岩心\"\n          ],\n          \"effects\": []\n        },\n        \"battle\": {\n          \"won\": true,\n          \"draw\": false,\n          \"timeout\": false,\n          \"rounds\": 1,\n          \"player_first\": true,\n          \"player_hp\": 15000,\n          \"monster_hp\": 0,\n          \"player_max_hp\": 15000,\n          \"monster_max_hp\": 210,\n          \"turns\": [\n            {\n              \"round_no\": 1,\n              \"side\": \"player\",\n              \"damage\": 3846,\n              \"total\": 3846,\n              \"player_hp\": 15000,\n              \"monster_hp\": 0,\n              \"parts\": [],\n              \"notes\": [],\n              \"hits\": [],\n              \"extras\": [],\n              \"true_damage\": 0,\n              \"chases\": [],\n              \"effects\": [],\n              \"events\": [],\n              \"player_shield\": 0,\n              \"monster_shield\": 0,\n              \"attack_by\": \"\",\n              \"crit\": false,\n              \"dodged\": false,\n              \"absorbed\": 0\n            }\n          ],\n          \"notes\": [],\n          \"carry\": {\n            \"vars\": {},\n            \"once_run\": []\n          },\n          \"triggered\": {\n            \"开场护盾\": 2\n          },\n          \"notes_timeline\": [],\n          \"start_effects\": [\n            [\n              \"player\",\n              \"开场护盾\"\n            ],\n            [\n              \"monster\",\n              \"开场护盾\"\n            ]\n          ],\n          \"events\": [],\n          \"player_crits\": 0,\n          \"player_dodges\": 0,\n          \"monster_dodges\": 0,\n          \"foe_stacks\": {}\n        },\n        \"grant\": {\n          \"ok\": true,\n          \"error\": null,\n          \"exp\": 250,\n          \"coins\": 250,\n          \"coin_balance\": 700,\n          \"levels_gained\": 0,\n          \"level\": 35,\n          \"current_exp\": 610,\n          \"exp_to_next\": 41455,\n          \"items\": []\n        }\n      },\n      {\n        \"slot\": 4,\n        \"role\": \"main\",\n        \"monster\": {\n          \"id\": \"white_mane\",\n          \"name\": \"白鬃头狼\",\n          \"kind\": \"boss\",\n          \"level\": 6,\n          \"no\": 5,\n          \"stats\": {\n            \"hp\": 135.0,\n            \"atk\": 14.0,\n            \"defense\": 7.0,\n            \"agi\": 8.0,\n            \"magic_resist\": 8.0\n          },\n          \"coins\": 150,\n          \"exp\": 120,\n          \"rewards\": [\n            {\n              \"name\": \"狼王利刃\",\n              \"chance\": 3.0\n            },\n            {\n              \"name\": \"白鬃狼铠\",\n              \"chance\": 3.0\n            },\n            {\n              \"name\": \"矿脉护腕\",\n              \"chance\": 2.0\n            },\n            {\n              \"name\": \"狼心坠\",\n              \"chance\": 2.0\n            }\n          ],\n          \"prop_rewards\": [],\n          \"info_rewards\": [\n            \"狼王利刃\",\n            \"白鬃狼铠\",\n            \"矿脉护腕\",\n            \"狼心坠\"\n          ],\n          \"effects\": []\n        },\n        \"battle\": {\n          \"won\": true,\n          \"draw\": false,\n          \"timeout\": false,\n          \"rounds\": 1,\n          \"player_first\": true,\n          \"player_hp\": 15000,\n          \"monster_hp\": 0,\n          \"player_max_hp\": 15000,\n          \"monster_max_hp\": 135,\n          \"turns\": [\n            {\n              \"round_no\": 1,\n              \"side\": \"player\",\n              \"damage\": 4672,\n              \"total\": 4672,\n              \"player_hp\": 15000,\n              \"monster_hp\": 0,\n              \"parts\": [],\n              \"notes\": [],\n              \"hits\": [],\n              \"extras\": [],\n              \"true_damage\": 0,\n              \"chases\": [],\n              \"effects\": [],\n              \"events\": [],\n              \"player_shield\": 0,\n              \"monster_shield\": 0,\n              \"attack_by\": \"\",\n              \"crit\": false,\n              \"dodged\": false,\n              \"absorbed\": 0\n            }\n          ],\n          \"notes\": [],\n          \"carry\": {\n            \"vars\": {},\n            \"once_run\": []\n          },\n          \"triggered\": {\n            \"开场护盾\": 2\n          },\n          \"notes_timeline\": [],\n          \"start_effects\": [\n            [\n              \"player\",\n              \"开场护盾\"\n            ],\n            [\n              \"monster\",\n              \"开场护盾\"\n            ]\n          ],\n          \"events\": [],\n          \"player_crits\": 0,\n          \"player_dodges\": 0,\n          \"monster_dodges\": 0,\n          \"foe_stacks\": {}\n        },\n        \"grant\": {\n          \"ok\": true,\n          \"error\": null,\n          \"exp\": 120,\n          \"coins\": 150,\n          \"coin_balance\": 850,\n          \"levels_gained\": 0,\n          \"level\": 35,\n          \"current_exp\": 730,\n          \"exp_to_next\": 41455,\n          \"items\": []\n        }\n      }\n    ],\n    \"summary\": {\n      \"wins\": 4,\n      \"hidden_fights\": 1,\n      \"hidden_wins\": 1,\n      \"exp\": 730,\n      \"coins\": 850,\n      \"sold_coins\": 0,\n      \"levels_gained\": 0,\n      \"stored\": {\n        \"狼王利刃\": 1\n      },\n      \"sold\": {}\n    }\n  },\n  \"error\": null\n}"
+                },
+                {
+                  "name": "体力不足，当前可用 199",
+                  "originalRequest": {
+                    "method": "POST",
+                    "header": [
+                      {
+                        "key": "Authorization",
+                        "value": "Bearer {{botToken}}",
+                        "type": "text",
+                        "description": "可信事件发言者编号（特殊字符按 UTF-8 百分号编码）或管理员登录会话，变量中省略 Bearer 前缀。"
+                      },
+                      {
+                        "key": "Idempotency-Key",
+                        "value": "apipost-sweep-001",
+                        "type": "text",
+                        "description": "可选。测试重试时启用，同一次重试沿用原值，新的操作必须换值。",
+                        "disabled": true
+                      },
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json",
+                        "type": "text"
+                      }
+                    ],
+                    "url": {
+                      "raw": "{{baseUrl}}/api/v1/players/{{openid}}/dungeons/{{dungeonId}}/sweep",
+                      "host": [
+                        "{{baseUrl}}"
+                      ],
+                      "path": [
+                        "api",
+                        "v1",
+                        "players",
+                        "{{openid}}",
+                        "dungeons",
+                        "{{dungeonId}}",
+                        "sweep"
+                      ]
+                    },
+                    "description": "**用户或管理员，须绑定本人玩家身份** · `POST /api/v1/players/{openid}/dungeons/{id}/sweep`\n\n先签到建角，填写 `openid` 与 `dungeonId`，发送空 JSON 对象 `{}`。请在测试库中执行。一次清扫共扣 200 体力，优先使用普通体力，不足部分扣特殊体力。只占用一次副本冷却，无额外等级限制。\n\n清扫安排 4 场首领主战。每种首领至少出现一次，剩余场次按原权重随机补足，最后打乱顺序。每场满血开战，失败仍继续。主战获胜后按规则判定隐秘战。清扫不触发体力返还、连战或探寻，不推进必遇计数，保留装备掉落保底值和普通副本符咒。\n\n`data.stamina` 为清扫消耗量，`data.dungeon.stamina` 仅表示普通挑战的体力消耗，`remaining` 为剩余可用体力，`pity` 为保底值。逐场查看 `data.fights` 中的 `slot`（1～4）、`role`（main 主战、hidden 隐秘战）、`monster`、`battle.won`、`grant`（战败为 null）。`data.summary` 汇总主战胜场、隐秘战场数和胜场、经验与代币。\n\n体力不足返回 HTTP 400 和 `no_stamina`，`error.detail.stamina` 为 200，`error.detail.remaining` 为当前可用体力。\n\n操作键 `sweep`。建议启用 `Idempotency-Key`，同一次清扫重试时复用原值，下一次清扫换新值。当前仅提供后端接口。",
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    }
+                  },
+                  "status": "Bad Request",
+                  "code": 400,
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"ok\": false,\n  \"data\": null,\n  \"error\": {\n    \"code\": \"no_stamina\",\n    \"message\": \"体力不足\",\n    \"detail\": {\n      \"extra_stamina\": 200,\n      \"stamina\": 200,\n      \"remaining\": 199\n    }\n  }\n}"
+                }
+              ]
             },
             {
               "name": "【写入】爬塔",

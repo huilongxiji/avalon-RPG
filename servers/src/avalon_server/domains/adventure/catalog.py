@@ -6,6 +6,7 @@ if TYPE_CHECKING:
     from avalon_server.domains.adventure.overrides import RuntimeOverrides
     from avalon_server.domains.players.context import GameContext
     from avalon_server.domains.players.tuning import TuningPolicy
+from avalon_contracts.errors import GameError
 from avalon_contracts.rules.monster import DungeonDef, Encounter, MonsterDef, Reward
 from avalon_server.domains.adventure.models import (
     DecomposeInfo,
@@ -25,6 +26,8 @@ from avalon_server.domains.common.constants import (
     EQUIP_SLOTS,
     KIND_RANK,
 )
+
+SWEEP_FIGHTS = 4
 
 
 class AdventureRules:
@@ -305,6 +308,30 @@ class AdventureRules:
             if roll < acc:
                 return self.monster(e.monster_id)
         return self.monster(pool[-1].monster_id)
+
+    def sweep_bosses(self, d: DungeonDef) -> list[MonsterDef]:
+        """每种首领至少一次，只对剩余场次加权抽取，最后统一打乱。"""
+        bosses: dict[str, MonsterDef] = {}
+        weights: dict[str, int] = {}
+        for entry in d.encounters:
+            monster = self.monster(entry.monster_id)
+            if monster is None or monster.kind != "boss":
+                continue
+            bosses[monster.id] = monster
+            weights[monster.id] = weights.get(monster.id, 0) + entry.weight
+        if not 1 <= len(bosses) <= SWEEP_FIGHTS:
+            raise GameError(
+                "rules_invalid", "清扫要求副本中有 1～4 种普通 Boss",
+                dungeon_id=d.id, boss_count=len(bosses),
+            )
+        plan = list(bosses.values())
+        missing = SWEEP_FIGHTS - len(plan)
+        if missing:
+            # 权重为零仍须覆盖一次。全部权重为零时，剩余场次等概率抽取。
+            chances = list(weights.values()) if any(weights.values()) else None
+            plan.extend(self.context.random.choices(plan, weights=chances, k=missing))
+        self.context.random.shuffle(plan)
+        return plan
 
     def roll_hidden(
         self, d: DungeonDef, *, certain: bool = False, hidden_bonus: int = 0

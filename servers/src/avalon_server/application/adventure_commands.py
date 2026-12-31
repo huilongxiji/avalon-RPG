@@ -50,6 +50,17 @@ class AdventureCommands:
     ) -> Any:
         return checked(await self.dungeon.challenge(openid, positive(path["id"])))
 
+    async def _handle_sweep(
+        self,
+        key: str,
+        openid: str,
+        path: dict,
+        query: dict,
+        body: RequestBody | None,
+        superuser: bool,
+    ) -> Any:
+        return await self.dungeon.sweep(openid, positive(path["id"]))
+
     async def _handle_tower(
         self,
         key: str,
@@ -135,6 +146,7 @@ class AdventureCommands:
     def handlers(self):
         return {
             "dungeon": self._handle_dungeon,
+            "sweep": self._handle_sweep,
             "tower": self._handle_tower,
             "tower_pick": self._handle_tower_pick,
             "boss": self._handle_boss,

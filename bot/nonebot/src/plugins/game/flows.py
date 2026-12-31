@@ -14,11 +14,11 @@ from tool.markdown import BlueLink
 
 from .commands import BY_NAME, Usage, parse_command
 from .reply import SILENT, Button, Reply, card, facts, text
-from .views.game import SLOT_LABELS, Ctx, dungeon_detail, error, item_name, render, tower_detail
+from .views.game import SLOT_LABELS, Ctx, dungeon_detail, error, item_name, render, sweep_detail, tower_detail
 from .views.help import format_help
 
 _pending: OrderedDict[tuple, tuple] = OrderedDict()
-_details: OrderedDict[str, list[str]] = OrderedDict()   # 玩家最近一次副本/爬塔的战报详情（爬塔每个副本一页）
+_details: OrderedDict[str, list[str]] = OrderedDict()   # 玩家最近一次副本、清扫或爬塔的战报
 _skip: set[str] = set()                           # 点过「查看详情」后，紧跟的一条「战报详情」文字不再重复回复
 _responses: OrderedDict[tuple, tuple] = OrderedDict()
 _inflight: dict[tuple, tuple] = {}
@@ -84,21 +84,24 @@ async def invalidate_report(openid: str) -> None:
 
 def show_detail(openid: str, *, click: bool, page: str = '', prefix: str = '') -> Reply:
     """旧版战报详情：点按钮后记一下，紧跟着收到的同名文字指令不再重复发送。
-    爬塔战报按副本分页，默认只发最后一页（最后挑战的副本），可以写页码查看其他副本。"""
+    清扫按主战分页，爬塔按副本分页，默认显示最后一页。"""
     if click:
         _skip.add(openid)
     elif openid in _skip:
         _skip.discard(openid)
-        return SILENT
+        if not page:
+            return SILENT
     pages = _details.get(openid)
     if not pages:
         return text('没有可查看的战报')
-    if len(pages) == 1:
-        return card(pages[0])
-    number = int(page) if page.isdigit() else len(pages)
+    if page and (not page.isdecimal() or len(page) > 19):
+        return text(f'用法: {prefix}战报详情 [页码]')
+    number = int(page) if page else len(pages)
     if not 1 <= number <= len(pages):
         return text(f'没有第 {number} 页，这份战报共 {len(pages)} 页')
-    return card(f'{pages[number - 1]}\n\n> 第 {number}/{len(pages)} 页，发送「{prefix}战报详情 页码」查看其他副本')
+    if len(pages) == 1:
+        return card(pages[0])
+    return card(f'{pages[number - 1]}\n\n> 第 {number}/{len(pages)} 页，发送「{prefix}战报详情 页码」查看其他页')
 
 
 def _menu(title: str, items: tuple[tuple[str, str], ...], prefix: str) -> Reply:
@@ -206,7 +209,15 @@ async def _run_command(raw: str, text_: str, *, openid: str, superuser: bool = F
                                       f'额外进入消耗 **{d.get("cost", 0)}** 体力，当前 **{d.get("stamina", 0)}**',
                                       '再次发送相同指令开始爬塔'])
         return error(parsed.key, exc.code, exc.message, exc.detail, ctx)
-    if parsed.key in ('dungeon', 'tower') or parsed.key == 'prop_use' and data.get('battle'):
-        pages = tower_detail(data) if parsed.key == 'tower' else [dungeon_detail(data.get('battle') or data)]
+    if parsed.key == 'sweep':
+        pages = sweep_detail(data)
+    elif parsed.key == 'tower':
+        pages = tower_detail(data)
+    elif parsed.key == 'dungeon' or parsed.key == 'prop_use' and data.get('battle'):
+        pages = [dungeon_detail(data.get('battle') or data)]
+    else:
+        pages = None
+    if pages:
+        _skip.discard(openid)
         _store(_details, openid, pages)
     return render(parsed.key, data, ctx)

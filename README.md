@@ -83,20 +83,21 @@ curl -i "$baseUrl/health/ready"
 - **NoneBot（`bot/nonebot/`）** 在 `.env.dev` 中将 `AVALON_API_URL` 指向后端，执行 `uv run bot.py`。使用任意支持 OneBot V11 的实现通过反向 WebSocket 连接 `ws://<HOST>:<PORT>/onebot/v11/ws`，配置与 `ONEBOT_ACCESS_TOKEN` 一致的连接凭据。后端仅应信任这台 Bot 主机实际直连时的源 IP。
   - 玩家发送 `/注册`，Bot 从事件读取 `user_openid`，缺失时使用 `user_id`。服务器保存身份绑定。新玩家发送 `/签到` 创建角色，已有玩家继续使用相同身份的存档。
   - `/商城 世界币` 和 `/商城 土罐` 查看系统道具、经验加成和副本礼盒。`/市场` 查看系统或玩家寄售的装备。玩家只能上架背包中的可交易装备。
+  - `/副本` 查看副本编号，`/副本 4` 普通挑战，`/清扫 4` 立即消耗 200 体力清扫 4 号副本。发送 `/战报详情 1` 查看第一场及其隐秘战。
   - 后端契约变化后在 `bot/nonebot/` 执行 `uv run python tools/sync_sdk.py` 同步 SDK。追加 `--check` 只检查差异。
 - **模拟器** 可在受信任的服务端代已核验的用户调用模拟 API。任务按账号隔离。普通桌面客户端不应直接声明任意玩家编号。
 - **Vue 管理端（`web/`）** 仅管理员可以登录。运行 `npm ci && npm run dev` 连接后端，或运行 `npm run build` 输出至 `data/web/dist`。
 
 ## 接口与鉴权
 
-后端共提供 127 个 HTTP 操作和 2 条 WebSocket 连接。所有受保护请求只发送一个 `Authorization: Bearer {{botToken}}`。后端以账号角色 `user` 或 `admin` 判定权限。
+后端共提供 128 个 HTTP 操作和 2 条 WebSocket 连接。所有受保护请求只发送一个 `Authorization: Bearer {{botToken}}`。后端以账号角色 `user` 或 `admin` 判定权限。
 
 - 登录网站或从普通测试机调试管理接口时，向 `POST /api/v1/auth/login` 提交管理员账号密码。成功后从**响应头** `Authorization` 读取登录会话，取 `Bearer ` 后的内容作为 `botToken`，有效期 8 小时。
 - 只有可信直连来源可以在 `botToken` 填已核验的玩家编号。注册请求也要带此请求头。调用 `GET /api/v1/auth/me` 核对 `role`、`openid` 和 `user_id`。
 - 用户和管理员均可操作已绑定的本人角色、购买商品、使用本人模拟任务。账号、规则、玩家管理、商城维护、统计及接口定义仅向管理员开放。
 - `/ws/live` 仅管理员可订阅。`/ws/sim/{job_id}` 仅任务所属账号可订阅。
 
-[API 协议](servers/docs/API协议.md) 包含 Apipost 调试步骤、商城与市场的接口参数。Bot 接入可查阅 [玩家 API 与指令对照](servers/docs/玩家API与指令对照.md)。
+[API 协议](servers/docs/API协议.md) 包含 Apipost 调试步骤、[副本清扫](servers/docs/API协议.md#副本清扫)、商城与市场的接口参数。Bot 接入可查阅 [玩家 API 与指令对照](servers/docs/玩家API与指令对照.md)。
 
 ## 代码检查
 

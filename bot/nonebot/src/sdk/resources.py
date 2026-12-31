@@ -73,6 +73,7 @@ class Shop(Resource):
 class Adventure(Resource):
     dungeons = op("dungeons")
     challenge = op("dungeon", "id")
+    sweep = op("sweep", "id")
     guide = op("dungeon_guide", "id")
     tower_status = op("tower_status")
     tower = op("tower")

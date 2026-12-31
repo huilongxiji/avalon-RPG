@@ -40,7 +40,8 @@ COMMANDS = (
     Command("商城", "土罐 [副本编号] [数量] / 世界币 [商品编号] [数量]", group="交易"),
     Command("兑换", "<兑换码>"), Command("兑换码"),
     Command("副本", "[编号]", group="副本"), Command("副本图鉴", "<编号>", group="副本"),
-    Command("战报详情", group="副本"), Command("爬塔", group="副本"), Command("爬塔选择", "[副本编号 序号]", group="副本"),
+    Command("清扫", "<副本编号>", ("副本清扫",), group="副本"), Command("战报详情", "[页码]", group="副本"),
+    Command("爬塔", group="副本"), Command("爬塔选择", "[副本编号 序号]", group="副本"),
     Command("世界BOSS", aliases=("世界boss",), group="副本"), Command("世界排行榜", group="副本"),
     Command("市场", group="交易"), Command("详情", "<挂单编号>", group="交易"),
     Command("上架", "<背包序号> [数量] <单价>", group="交易"), Command("购买", "<挂单编号> [数量]", group="交易"),
@@ -420,22 +421,20 @@ def _player(name: str, tokens: list[str], whole: str, raw: str) -> Parsed:
         if not whole or whole == "兑换" or whole.startswith("兑换码"):
             raise Usage("用法: 兑换 <兑换码>")
         return Parsed("redeem", body={"code": whole})
-    if name == "副本":
-        if not whole:
-            raise Usage("副本 <编号> 进行挑战")
-        if not whole.isdigit():
-            raise Usage("用法: 副本\n副本 <编号>")
-        if int(whole) == 0:
+    if name in ("副本", "清扫", "副本图鉴"):
+        if name == "副本" and not whole:
+            return Parsed("dungeons")
+        if not whole.isdecimal() or len(whole) > 19:
+            if name == "清扫":
+                raise Usage("用法: 清扫 <副本编号>，例如 清扫 4\n每次消耗 200 体力，发送「副本」查看编号")
+            if name == "副本图鉴" and not whole:
+                raise Usage("副本图鉴 <编号> 查看单副本的怪物与奖池")
+            raise Usage("用法: 副本\n副本 <编号>" if name == "副本" else "用法: 副本图鉴 <编号>")
+        dungeon_id = int(whole)
+        if dungeon_id == 0:
             raise Usage("没有这个副本")
-        return Parsed("dungeon", path={"id": int(whole)})
-    if name == "副本图鉴":
-        if not whole:
-            raise Usage("副本图鉴 <编号> 查看单副本的怪物与奖池")
-        if not whole.isdigit():
-            raise Usage("用法: 副本图鉴 <编号>")
-        if int(whole) == 0:
-            raise Usage("没有这个副本")
-        return Parsed("dungeon_guide", path={"id": int(whole)})
+        key = {"副本": "dungeon", "清扫": "sweep", "副本图鉴": "dungeon_guide"}[name]
+        return Parsed(key, path={"id": dungeon_id})
     if name == "详情":
         if len(tokens) != 1 or not _positive(tokens[0]):
             raise Usage("用法: 详情 <编号>")
