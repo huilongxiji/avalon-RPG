@@ -8,6 +8,7 @@ import ItemDetailDrawer from './ItemDetailDrawer.vue'
 import ItemEditDialog from './ItemEditDialog.vue'
 import FormulaEditDialog from '@/views/formulas/FormulaEditDialog.vue'
 import RuleDialog from '@/views/rules/RuleDialog.vue'
+import RuleExcelImport from '@/components/RuleExcelImport.vue'
 import { fetchItems, type ItemDetail, type ItemGroup, type ItemListResponse } from '@/api/catalog'
 import { showError } from '@/api/edit'
 import { fetchRecords, type RuleDocument, type RuleRecord } from '@/api/rulesManage'
@@ -64,6 +65,11 @@ async function onCreated(d: ItemDetail) {
 
 function onCreatedCopy(newId: number) {
   router.push(`/items/${newId}`)
+}
+
+async function onRenumbered(newId: number) {
+  await router.replace(`/items/${newId}`)
+  await rules.changed()
 }
 
 function openCreateSet() {
@@ -221,6 +227,7 @@ function resetFilters() {
           <el-button size="small" @click="setAll(true)">全部展开</el-button>
           <el-button size="small" @click="setAll(false)">全部折叠</el-button>
           <span class="spacer" />
+          <RuleExcelImport category="items" size="small" :disabled="!rules.canEdit" @saved="onChanged" />
           <el-tooltip :disabled="rules.canEdit" :content="rules.whyNot" placement="bottom">
             <span class="bar-actions">
               <el-button size="small" plain :disabled="!rules.canEdit" @click="formulaCreating = true">
@@ -271,6 +278,7 @@ function resetFilters() {
       @close="closeItem"
       @changed="onChanged"
       @created-copy="onCreatedCopy"
+      @renumbered="onRenumbered"
     />
     <ItemEditDialog v-model="creating" :item="null" @saved="onCreated" />
     <FormulaEditDialog v-model="formulaCreating" :formula="null" @saved="onChanged" />

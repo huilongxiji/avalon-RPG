@@ -20,7 +20,7 @@ import { fetchRecords, type Category, type RuleDocument, type RuleRecord } from 
 import { useRulesStore } from '@/stores/rules'
 
 const props = defineProps<{ itemId: number | null }>()
-const emit = defineEmits<{ close: []; changed: []; createdCopy: [id: number] }>()
+const emit = defineEmits<{ close: []; changed: []; createdCopy: [id: number]; renumbered: [id: number] }>()
 const rules = useRulesStore()
 
 const editing = ref(false)
@@ -74,6 +74,10 @@ function onSaved(d: ItemDetail) {
   if (copyMode.value) {
     emit('changed')
     emit('createdCopy', d.item.id)
+    return
+  }
+  if (props.itemId !== d.item.id) {
+    emit('renumbered', d.item.id)
     return
   }
   detail.value = d

@@ -160,7 +160,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   return (await requestWithHeaders<T>(path, init)).data
 }
 
-export async function requestWithHeaders<T>(path: string, init: RequestInit) {
+export async function requestWithHeaders<T>(path: string, init: RequestInit, binaryType?: string) {
   const started = generation
   const { url, headers } = buildTransport(path, currentApiBase, new Headers(init.headers))
   const login = path === '/api/v1/auth/login'
@@ -173,7 +173,10 @@ export async function requestWithHeaders<T>(path: string, init: RequestInit) {
     const target = currentApiBase ? `远程后端（${currentApiBase}）` : 'API 后端'
     throw new RequestError('unavailable', `连不上${target}，请检查后端地址或服务是否已启动`)
   }
-  const body = (await resp.json().catch(() => null)) as ApiResponse<T> | null
+  const binary = resp.ok && binaryType && resp.headers.get('content-type')?.split(';')[0] === binaryType
+  const body = binary
+    ? { ok: true, data: await resp.blob() as T, error: null }
+    : (await resp.json().catch(() => null)) as ApiResponse<T> | null
   if (started !== generation) throw new RequestError('cancelled', '登录状态或服务器已变更，请重试')
   if (resp.status === 401 && !login && path !== '/api/v1/auth/me') {
     setAdminSession('')

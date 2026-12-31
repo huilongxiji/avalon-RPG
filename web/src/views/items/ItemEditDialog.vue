@@ -30,6 +30,7 @@ const effects = ref<Choice[]>([])
 const loading = ref(false)
 
 const form = reactive({
+  id: undefined as number | undefined,
   name: '',
   slot: 'weapon',
   price: 0,
@@ -76,13 +77,14 @@ watch(
       loading.value = false
     }
     const i = props.item
+    form.id = creating.value ? undefined : i?.id
     form.name = i ? (props.copyMode ? `${i.name}·改` : i.name) : ''
     form.slot = i?.slot ?? 'weapon'
     form.price = i?.price ?? 0
     form.damage_type = i?.damage_type ?? 'physical'
     form.main = i?.sets[0] ?? ''
     form.sub = i?.sets[1] ?? ''
-    form.sponsor = i?.sponsor ?? false
+    form.sponsor = !creating.value && !!i?.sponsor
     form.effects = [...(i?.effects ?? [])]
     form.stats = Object.fromEntries((loadedMeta?.stats ?? []).map((s) => [s.key, i?.stats[s.key] ?? 0]))
   },
@@ -147,8 +149,12 @@ async function save() {
     return
   }
   const isCreate = props.item == null || props.copyMode
+  if ((!isCreate && form.id == null) || (form.id != null && !Number.isSafeInteger(form.id))) {
+    ElMessage.warning('请填写有效的整数编号')
+    return
+  }
   const body: ItemDef = {
-    id: isCreate ? 0 : props.item!.id,
+    id: form.id ?? 0,
     name: form.name.trim(),
     slot: form.slot,
     price: form.price || 0,
@@ -182,6 +188,16 @@ async function save() {
   >
     <el-form label-width="90px" :model="form" :disabled="loading || saving || !meta">
       <div class="row">
+        <el-form-item label="装备编号" :required="!creating">
+          <el-input-number
+            v-model="form.id"
+            :min="0"
+            :max="form.sponsor ? 2147483647 : 999999999"
+            :disabled="form.sponsor"
+            :controls="false"
+            placeholder="留空自动分配"
+          />
+        </el-form-item>
         <el-form-item label="装备名称" required>
           <el-input v-model="form.name" maxlength="64" placeholder="如：星辉圣剑" />
         </el-form-item>
@@ -211,10 +227,10 @@ async function save() {
             <el-option v-for="s in meta?.sets.filter((x) => x !== form.main)" :key="s" :label="s" :value="s" />
           </el-select>
         </el-form-item>
-        <el-form-item label="赞助宝石">
-          <el-switch v-model="form.sponsor" />
-        </el-form-item>
       </div>
+      <el-alert v-if="form.sponsor" type="info" :closable="false" title="定制宝石使用独立编号，由系统分配。" />
+      <el-alert v-else-if="!creating && form.id != null && form.id !== item?.id" type="warning" :closable="false"
+        :title="`将编号从 ${item?.id} 改为 ${form.id}，保存后会同步更新玩家持有、穿戴和挂单引用。`" />
 
       <div class="section">面板基础属性（填 0 表示不附加该属性）</div>
       <div class="stats">

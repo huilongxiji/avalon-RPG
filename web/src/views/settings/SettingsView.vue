@@ -36,6 +36,7 @@ const combatFields: FieldSpec[] = [
   { id: 'default_crit_dmg', label: '默认暴击伤害（%）', group: COMBAT, setting: 'default_crit_dmg', min: 0, max: 100000, precision: 0 },
   { id: 'monster_default_dodge', label: '怪物默认闪避率（%）', group: COMBAT, setting: 'monster_default_dodge', min: 0, max: 100, precision: 0 },
   { id: 'challenge_cooldown', label: '副本挑战冷却（秒）', group: COMBAT, setting: 'challenge_cooldown', min: 0, max: 86400, precision: 0 },
+  { id: 'stamina_cap', label: '普通体力基础上限', group: GROWTH, setting: 'stamina_cap', min: 1, max: 1000000, precision: 0, fallback: 2000 },
   { id: 'hp_per_level', label: '角色每升 1 级增加生命', group: GROWTH, setting: 'hp_per_level', min: 0, max: 1000000, precision: 0 },
   { id: 'atk_per_level', label: '角色每升 1 级增加攻击', group: GROWTH, setting: 'atk_per_level', min: 0, max: 1000000, precision: 0 },
   { id: 'temper_cap_pct', label: '装备淬炼百分比上限（%）', group: GROWTH, setting: 'temper_cap_pct', min: 0, max: 100, precision: 0 },
@@ -85,6 +86,7 @@ onMounted(() => rules.refresh())
       </p>
     </SettingsPanel>
     <SettingsPanel v-else-if="activeTab === 'combat'" :fields="combatFields" :groups="[COMBAT, GROWTH, PITY]">
+      <p>普通体力基础上限默认为 2000，每满 10 级增加 200。按默认设定，10 级上限为 2200，20 级为 2400。特殊体力单独计算。</p>
       强化单级倍率与成功率可在「公式与机制库 → 伤害与系统公式」中直接调整（<code>enhance_stat_mult</code>、<code>enhance_success</code>）。
     </SettingsPanel>
     <SettingsPanel v-else :fields="shopFields" :groups="[SHOP, TOWER]">

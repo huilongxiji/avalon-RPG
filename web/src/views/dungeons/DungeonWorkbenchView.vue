@@ -21,6 +21,7 @@ import { useRulesStore } from '@/stores/rules'
 import DropFields from '@/views/rules/DropFields.vue'
 import StatFields from '@/views/rules/StatFields.vue'
 import RuleDialog from '@/views/rules/RuleDialog.vue'
+import RuleExcelImport from '@/components/RuleExcelImport.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -894,14 +895,12 @@ function effectName(id: string): string {
             <h3>全服怪物与 BOSS 总表</h3>
             <span class="muted">支持按种类、掉落装备名称筛选或排查未分配到任何副本的游离怪物。</span>
           </div>
-          <el-button
-            type="primary"
-            size="small"
-            :disabled="!rules.canEdit"
-            @click="openGlobalMonsterDialog(null)"
-          >
-            + 新建独立怪物
-          </el-button>
+          <div class="monster-actions">
+            <RuleExcelImport category="monsters" size="small" :disabled="!rules.canEdit" @saved="rules.changed()" />
+            <el-button type="primary" size="small" :disabled="!rules.canEdit" @click="openGlobalMonsterDialog(null)">
+              + 新建独立怪物
+            </el-button>
+          </div>
         </div>
 
         <div class="monster-toolbar">
@@ -1194,6 +1193,7 @@ function effectName(id: string): string {
 </template>
 
 <style scoped>
+.monster-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .workbench {
   display: flex;
   gap: 18px;

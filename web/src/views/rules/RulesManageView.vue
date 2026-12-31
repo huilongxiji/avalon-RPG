@@ -220,7 +220,7 @@ onMounted(async () => {
             <el-button link type="primary" @click="edit(row, true)">克隆</el-button>
             <el-tooltip
               :disabled="!row.protected_reason && !row.references.length"
-              :content="row.protected_reason || '请先解除其他规则的引用'"
+              :content="row.protected_reason || ('请先解除引用。' + row.references.join('、'))"
             >
               <span>
                 <el-button
